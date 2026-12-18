@@ -309,6 +309,7 @@ export class Match {
     const gkWait = ball.inHands && now - (c.ballSince ?? now) < 1.6;
     if (now >= c.controlUntil && now >= c.nextOnBall && !gkWait && !c.pendingDecision) {
       const opt = c.controller.onBall(this, c, r);
+      if (c.pendingDecision) return; // décision humaine en attente (match suspendu)
       c.nextOnBall = now + 0.28 + this.rng.next() * 0.12;
       if (opt) {
         const released = executeOption(this, c, opt, r);

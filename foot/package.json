@@ -5,7 +5,7 @@
   "description": "Prototype V0 du moteur de match d'un RPG de carrière footballistique original (latéral gauche jouable).",
   "type": "module",
   "scripts": {
-    "test": "node --test tests/",
+    "test": "node --test tests/*.test.js",
     "calibrate": "node tools/calibrate.mjs",
     "serve": "node tools/serve.mjs",
     "smoke": "node tools/smoke-browser.mjs"
