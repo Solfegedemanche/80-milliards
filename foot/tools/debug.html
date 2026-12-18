@@ -1,0 +1,30 @@
+<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:#000}canvas{width:1050px;height:700px;display:block}#info{color:#fff;font:12px monospace;position:absolute;top:4px;left:8px}</style></head>
+<body><canvas id="c"></canvas><div id="info"></div>
+<script type="module">
+import { Match } from '../src/engine/match.js';
+import { CLUBS } from '../src/data/teams.js';
+import { PitchRenderer } from '../src/ui/renderer.js';
+const q = new URLSearchParams(location.search);
+const seed = Number(q.get('seed')||1), t = Number(q.get('t')||60), away = Number(q.get('away')||1);
+const mk = () => new Match({ home: CLUBS[0], away: CLUBS[away], seed, halfLength: Number(q.get('half')||2700) });
+let m = mk();
+let target = t;
+const xgMin = q.get('xg');
+if (xgMin) {
+  // Trouver le n-ième tir d'xG >= xgMin, puis rejouer jusqu'à T - back.
+  let found = null, k = 0; const nth = Number(q.get('nth')||1);
+  m.events.on('shot', (e) => { if (!found && e.xg >= Number(xgMin) && !e.restart && ++k >= nth) found = m.time; });
+  while (!found && !m.finished) { if (m.phase==='halftime') m.startSecondHalf(); m.step(); }
+  target = found - Number(q.get('back')||0);
+  window.__found = found;
+  m = mk();
+}
+while (m.time < target && !m.finished) { if (m.phase==='halftime') m.startSecondHalf(); m.step(); }
+const r = new PitchRenderer(document.getElementById('c'), { highlightId: m.teams[0].bySlot('LB').id });
+r.overlay = { showLines: true };
+r.draw(m, 1);
+const asg = (p)=>p.team.tac.assign?.get(p.id)?.type || '';
+document.getElementById('info').textContent = `t=${m.time.toFixed(1)} ${m.phase} poss=${m.possession} score ${m.score} owner=${m.ball.owner?.team.short+'#'+m.ball.owner?.slot.id} lineH=${m.teams[0].tac.lineU.toFixed(1)} lineA=${m.teams[1].tac.lineU.toFixed(1)}`;
+window.__dump = m.teams.map(tm=>tm.players.map(p=>`${tm.short} ${p.slot.id} ${asg(p)} ${p.mode} (${p.pos.x.toFixed(0)},${p.pos.y.toFixed(0)})`).join('\n')).join('\n');
+window.__ready = true;
+</script></body></html>
