@@ -236,6 +236,88 @@ export class SituationDirector {
     return null;
   }
 
+  // ------------------------------------------------------------ anticipation (V0.2)
+
+  /**
+   * Imminence d'une situation interactive, SANS effet de bord : aucune
+   * mémoire du directeur n'est modifiée, aucun tirage aléatoire n'est fait.
+   * Sert uniquement à la mise en scène (ralentissement progressif, mise en
+   * évidence) : la détection et la fréquence des décisions sont inchangées.
+   * Retourne { tension: 0..1, type, actors: [joueurs], ball }.
+   */
+  anticipate() {
+    const NONE = { tension: 0, type: null, actors: [], ball: false };
+    const m = this.match, p = this.p, team = p.team, dir = team.dir;
+    if (!this.interactive || this.pending || m.phase !== 'play' || m.paused || p.sentOff) return NONE;
+    if (p.intent && p.intent.until - m.time > 1.2) return NONE; // pas de détection pendant une intention
+    const L = LEVELS[this.level];
+    const spm = this.secPerMin;
+    const now = m.time;
+    const margin = 2.5; // s : la fenêtre peut se rouvrir pendant l'approche
+    if (now - this.lastPrompt < L.gap * spm - margin) return NONE;
+    const ready = (...types) => types.some((t) => now - (this.lastByType[t] ?? -1e9) >= L.typeGap * spm - margin);
+    // Facteur d'enjeu : 0 si l'impact estimé reste loin du seuil d'interruption.
+    const stake = (impact) => clamp((impact - L.impact * 0.75) / (L.impact * 0.25 + 1e-9), 0, 1);
+    const U = (q) => uOf(dir, q.x), V = (q) => vOf(dir, q.y);
+    const ball = m.ball, c = ball.owner;
+    const pu = U(p.pos), pv = V(p.pos);
+    let best = NONE;
+    const offer = (tension, type, actors) => { if (tension > best.tension) best = { tension: clamp(tension, 0, 1), type, actors: actors.filter(Boolean), ball: true }; };
+
+    if (!c) {
+      // Ballon en l'air ou en mouvement vers moi (passe pour moi) ou vers un adversaire de mon couloir.
+      const f = ball.flight;
+      if (f && f.intended === p && ready('ON_BALL')) offer(0.55, 'ON_BALL', [p, ball.lastTouch]);
+      else if (f && f.intended && f.intended.team !== team) {
+        const r = f.intended, ru = U(r.pos), rv = V(r.pos);
+        if (ru < 60 && rv < 32 && dist(r.pos, p.pos) < 20 && ready('DUEL_1V1', 'TWO_V_ONE', 'PRESS_TRIGGER')) offer(0.45 * stake(this.defImpact(r, 0.33)), 'DUEL_1V1', [p, r]);
+      }
+      return best;
+    }
+    if (ball.inHands) return NONE;
+    const d = dist(p.pos, c.pos);
+    if (c.team !== team) {
+      const cu = U(c.pos), cv = V(c.pos);
+      // Porteur qui approche de mon couloir : duel, 2 contre 1, dernier défenseur.
+      if (cu < 64 && cv < 34 && d < 24 && ready('DUEL_1V1', 'TWO_V_ONE', 'LAST_DEFENDER')) {
+        const near = clamp((24 - d) / 14, 0, 1) * clamp((64 - cu) / 9, 0, 1) * clamp((34 - cv) / 6, 0, 1);
+        const mate = team.opponent.active.find((o) => o !== c && !o.isGK && dist(o.pos, c.pos) < 16 && V(o.pos) < cv + 2);
+        offer(near * stake(this.defImpact(c, 0.33)), 'DUEL_1V1', [p, c, mate]);
+      }
+      // Débordement sur l'autre aile : centre à venir.
+      if (cu < 46 && cv > 38 && pv < 34 && ready('FAR_SIDE_CROSS')) {
+        offer(clamp((46 - cu) / 14, 0, 1) * clamp((cv - 38) / 6, 0, 1) * stake(0.3 + this.defImpact(c) * 0.6), 'FAR_SIDE_CROSS', [p, c]);
+      }
+      return best;
+    }
+    if (c !== p) {
+      const cu = U(c.pos), cv = V(c.pos);
+      // Partenaire qui s'installe dans mon couloir : dédoublement possible.
+      if (cu > 32 && cu < 88 && cv < 30 && pu < cu && d < 32 && ready('OVERLAP')) {
+        const held = clamp((now - (c.ballSince ?? now)) / 0.6, 0, 1);
+        const impact = clamp(threat(cu + 9, 10) * 3 + 0.3, 0, 1);
+        offer(clamp((30 - cv) / 6, 0, 1) * clamp((cu - 32) / 6, 0, 1) * (0.5 + 0.5 * held) * stake(impact), 'OVERLAP', [p, c]);
+      }
+      // Partenaire qui monte sur l'aile droite : centre à venir.
+      if (cv > 40 && cu > 62 && pu > 50 && pv < 32 && ready('BOX_RUN')) {
+        offer(clamp((cu - 62) / 12, 0, 1) * clamp((cv - 40) / 6, 0, 1) * stake(0.36), 'BOX_RUN', [p, c]);
+      }
+    }
+    return best;
+  }
+
+  /** Joueurs concernés par une situation (mise en évidence). */
+  actorsOf(sit) {
+    const set = new Set([this.p]);
+    if (sit.focus) set.add(sit.focus);
+    for (const o of sit.options || []) {
+      const t = o.target || o.opt?.target;
+      if (t && t.pos) set.add(t);
+    }
+    if (this.match.ball.owner) set.add(this.match.ball.owner);
+    return [...set];
+  }
+
   // ------------------------------------------------------------ options
 
   /** Aperçu (flèche) calculé avec le vrai plan moteur, sans effet de bord. */
@@ -509,6 +591,7 @@ export class SituationDirector {
     sit.clock = m.clock();
     sit.timeLimit = this.timeLimit;
     sit.note = this.contextNote(sit.ctx || this.context());
+    sit.actors = this.actorsOf(sit);
     this.pending = sit;
     m.paused = true;
     m.events.emit({ type: 'situation', t: m.clock(), player: this.p, situation: sit.type, title: sit.title });

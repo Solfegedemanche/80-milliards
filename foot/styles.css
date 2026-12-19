@@ -246,3 +246,12 @@ body.nohints .tags, body.nohints .tag.inst { display: none !important; }
 @media (max-width: 520px) { .btn-row { flex-direction: column; } .btn-row button { width: 100%; } }
 .modal-card .btn-row .ghost { background: var(--card); }
 .modal-card .btn-row { background: var(--bg2); box-shadow: 0 -14px 14px var(--bg2); }
+
+/* ---------------- V0.2 : mise en scène des décisions ---------------- */
+.sheet-side { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; flex-shrink: 0; }
+.ghost.replay { font-size: 12.5px; padding: 6px 10px; min-height: 32px; color: #c9d3e3; background: var(--card); }
+.ghost.replay:disabled { opacity: 0.35; }
+.sheet.replaying { transform: translate(-50%, 130%); }
+.replay-bar { white-space: nowrap; position: absolute; left: 50%; top: 8px; transform: translateX(-50%); display: none; align-items: center; gap: 10px; background: rgba(8,12,20,0.92); border: 1px solid #ffe27a; color: #ffe27a; padding: 6px 8px 6px 12px; border-radius: 10px; font-size: 12.5px; font-weight: 700; z-index: 15; max-width: 94%; }
+.replay-bar.show { display: flex; }
+.replay-bar button { background: #ffe27a; color: #241600; border: 0; border-radius: 8px; padding: 6px 10px; font-weight: 800; font-size: 12.5px; white-space: nowrap; }

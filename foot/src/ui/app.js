@@ -1,11 +1,11 @@
 // Interface du prototype : avant-match, match en direct, décisions, rapport.
-import { DT } from '../core/constants.js';
 import { CLUBS, getClub, buildSquad } from '../data/teams.js';
 import { coachBriefing, MENTALITIES } from '../tactics/instructions.js';
 import { createSession, callForBall, HUMAN_CLUB, HUMAN_SLOT } from '../game/session.js';
 import { PitchRenderer } from './renderer.js';
 import { minute } from '../commentary/fr.js';
-import { RHYTHMS, Pacer } from '../game/pacing.js';
+import { RHYTHMS, STAGING } from '../game/pacing.js';
+import { Presenter } from '../game/presenter.js';
 import { ordersAt, executeBallOrder } from '../control/orders.js';
 import { executeOption } from '../engine/ai/onball.js';
 import { FAMILY } from '../control/situations.js';
@@ -28,13 +28,18 @@ const settings = {
 let S = null;            // session en cours
 let renderer = null;
 let speed = 2;
-let acc = 0;
+let speedShown = 0;
 let lastFrame = 0;
 let decision = null;     // {sit, start, hover}
 let uiTimer = 0;
 let lastRating = 6;
 let toastTimer = null;
-let pacer = null;        // régulateur du mode Temps forts
+let pres = null;         // lecture différée et mise en scène (V0.2)
+let queue = [];          // retours d'interface synchronisés sur l'image affichée
+let focusK = 0;          // intensité lissée de la mise en évidence
+let lastActors = [];     // joueurs concernés par la dernière décision
+let afterOverlay = null; // flèches du choix, montrées pendant l'exécution
+let reportShown = false;
 let userPaused = false;  // pause demandée par le joueur (tous rythmes)
 let menu = null;         // menu d'ordres tactiles ouvert {orders, pt}
 let callTimer = null;
@@ -100,7 +105,7 @@ function initSetup() {
   seg($('#segDuration'), settings.halfLength, (v) => { settings.halfLength = +v; });
   seg($('#segLevel'), settings.level, (v) => { settings.level = v; });
   seg($('#segTimer'), settings.timeLimit, (v) => { settings.timeLimit = +v; });
-  const hints = { tempsforts: '90′ en 3 à 5 minutes : accéléré quand le jeu est loin de vous, ralenti dès que vous êtes concerné.',
+  const hints = { tempsforts: '90′ en 4 à 6 minutes : accéléré loin de vous, ralenti progressif avant chacune de vos décisions.',
     immersif: 'Vitesse lente à normale (½× à 4×) : tout le match est montré.', complet: 'Vitesse libre jusqu’à 16× : simulation complète, à votre rythme.' };
   seg($('#segRhythm'), settings.rhythm, (v) => { settings.rhythm = v; $('#rhythmHint').textContent = hints[v]; });
   seg($('#segHints'), settings.hints ? 1 : 0, (v) => { settings.hints = v === '1'; });
@@ -121,8 +126,12 @@ function startMatch() {
   hideSheet();
   S = createSession({
     opponent: settings.opponent, seed: settings.seed, halfLength: settings.halfLength,
-    level: settings.level, timeLimit: settings.timeLimit, hints: settings.hints, onLine: addFeed,
+    level: settings.level, timeLimit: settings.timeLimit, hints: settings.hints, onLine: later(addFeed),
   });
+  queue = [];
+  pres = new Presenter(S.match, S.human, { director: S.director });
+  window.__presenter = pres;
+  focusK = 0; lastActors = []; afterOverlay = null; reportShown = false;
   setRhythm(settings.rhythm);
   setHints(settings.hints);
   closeMenu();
@@ -136,33 +145,48 @@ function startMatch() {
   renderer.overlay = { showLines: true, arrows: [], rings: [] };
   setPostureUI(human.mentality);
   setTightUI(human.tightMarking);
-  S.director.on('prompt', (sit) => showSheet(sit));
-  S.director.on('outcome', ({ good, text }) => { if (good !== null) toast(text, good ? 'good' : 'bad'); });
-  match.events.on('goal', (e) => toast(`BUT ! ${e.team.short}`, 'goal', 2600));
-  match.events.on('halftime', () => setTimeout(showHalftime, 300));
-  match.events.on('fulltime', () => setTimeout(showReport, 600));
-  match.events.on('call_for_ball', (e) => { if (e.player === human) callStatus('pending', 'Appel en cours…'); });
-  match.events.on('call_response', (e) => {
+  // La feuille de décision s'ouvre quand l'affichage (différé) rejoint la
+  // décision : voir loop(). Les retours d'interface sont synchronisés sur
+  // l'image affichée grâce à later().
+  S.director.on('outcome', later(({ good, text }) => { if (good !== null) toast(text, good ? 'good' : 'bad'); }));
+  match.events.on('goal', later((e) => toast(`BUT ! ${e.team.short}`, 'goal', 2600)));
+  match.events.on('call_for_ball', later((e) => { if (e.player === human) callStatus('pending', 'Appel en cours…'); }));
+  match.events.on('call_response', later((e) => {
     if (e.player !== human) return;
     const who = e.carrier ? e.carrier.name.split(' ').slice(-1)[0] : 'Le porteur';
     if (e.status === 'accepted') callStatus('accepted', `Demande acceptée : ${who} vous la donne`);
     else if (e.status === 'refused') callStatus('refused', `Demande refusée — ${e.reason || who + ' garde le ballon'}`, 2600);
     else callStatus('expired', e.reason ? `Appel sans suite — ${e.reason}` : 'Appel sans suite', 2000);
-  });
-  match.events.on('call_result', (e) => {
+  }));
+  match.events.on('call_result', later((e) => {
     if (e.player !== human) return;
     const kind = e.result === 'received' ? 'received' : e.result === 'intercepted' ? 'intercepted' : 'lost';
     const label = { received: 'Ballon reçu', intercepted: 'Passe interceptée', lost: 'Ballon perdu' }[kind];
     callStatus(kind, e.text ? `${label} — ${e.text}` : label, 2400);
-  });
-  match.events.on('rating_note', (e) => { if (e.player === human) ratingNote(e); });
+  }));
+  match.events.on('rating_note', later((e) => { if (e.player === human) ratingNote(e); }));
   renderPlan();
-  acc = 0; lastRating = 6;
+  lastRating = 6;
   lastFrame = performance.now();
   updateHud(true);
 }
 
 function kit(el, c) { el.style.background = c.primary; el.style.borderColor = c.secondary; }
+
+/**
+ * Retarde un retour d'interface jusqu'à ce que l'affichage atteigne l'instant
+ * simulé où il s'est produit (le moteur calcule légèrement en avance).
+ */
+function later(fn) {
+  return (e) => { queue.push({ t: S ? S.match.time : 0, fn: () => fn(e) }); };
+}
+function flushQueue(t) {
+  let i = 0;
+  while (i < queue.length && queue[i].t <= t + 1e-6) i++;
+  if (!i) return;
+  const due = queue.splice(0, i);
+  for (const q of due) q.fn();
+}
 
 function loop(now) {
   requestAnimationFrame(loop);
@@ -170,33 +194,59 @@ function loop(now) {
   const realDt = Math.min(0.1, (now - lastFrame) / 1000);
   lastFrame = now;
   const m = S.match;
-  if (settings.rhythm === 'tempsforts' && !m.finished && !userPaused) {
-    if (!m.paused && !decision && !menu && m.phase !== 'halftime') speed = pacer.update(m, S.human, realDt);
-    updatePace();
+  const modal = $('#modal').classList.contains('show');
+  if (pres.replay) pres.advance(realDt);
+  else if (!decision && !menu && !userPaused && !modal) {
+    pres.setBase(RHYTHMS[settings.rhythm].auto ? null : speed);
+    speedShown = pres.advance(realDt);
+    if (pres.atDecision && S.director.pending) showSheet(S.director.pending);
+    else if (m.phase === 'halftime' && pres.caughtUp) showHalftime();
+    else if (m.finished && pres.caughtUp && !reportShown) { reportShown = true; setTimeout(showReport, 400); }
   }
-  const running = !m.finished && !m.paused && m.phase !== 'halftime' && !decision && !menu && !userPaused && speed > 0;
-  if (running) {
-    acc += realDt * speed;
-    let n = 0;
-    while (acc >= DT && n < 400) {
-      m.step(DT);
-      acc -= DT; n++;
-      if (m.paused || m.finished || m.phase === 'halftime') { acc = 0; break; }
-    }
-  }
+  flushQueue(pres.t);
+  updatePace();
   if (decision) tickDecision(now);
-  $('#pausedBadge').classList.toggle('show', (userPaused || speed === 0) && !decision && !m.finished);
-  $('#pausedBadge').textContent = menu ? 'ORDRE' : 'PAUSE';
-  if (menu) $('#pausedBadge').classList.add('show');
-  // Aperçu des intentions du joueur incarné.
+  $('#pausedBadge').classList.toggle('show', (userPaused || menu || !!pres.replay) && !decision && !m.finished);
+  $('#pausedBadge').textContent = pres.replay ? `REVOIR ×${String(pres.replay.speed).replace('.', ',')}` : menu ? 'ORDRE' : 'PAUSE';
+  // Surcouches : intention en cours, choix en exécution, mise en évidence.
   if (!decision && !menu) {
     const h = S.human;
-    renderer.overlay.arrows = h.intent && h.intent.until > m.time && h.target && !h.sentOff
-      ? [{ from: h.pos, to: h.target, color: 'rgba(124,240,197,0.55)', dash: true, width: 2 }] : [];
+    const arrows = [];
+    if (afterOverlay && pres.t < afterOverlay.until) {
+      const k = Math.max(0, Math.min(1, (afterOverlay.until - pres.t) / (STAGING.afterRamp + 0.5)));
+      for (const a of afterOverlay.arrows) arrows.push({ ...a, alpha: 0.25 + 0.75 * k });
+    } else if (h.intent && h.intent.until > m.time && h.target && !h.sentOff) {
+      arrows.push({ from: pres.shownPos(h), to: h.target, color: 'rgba(124,240,197,0.55)', dash: true, width: 2 });
+    }
+    renderer.overlay.arrows = arrows;
     renderer.overlay.rings = [];
   }
-  renderer.draw(m, running ? Math.min(1, acc / DT) : 1);
+  renderer.overlay.focus = focusOverlay(realDt);
+  const view = pres.view();
+  renderer.draw(view, view.alpha);
   if (now - uiTimer > 250) { uiTimer = now; updateHud(); }
+}
+
+/** Mise en évidence discrète du ballon et des joueurs concernés. */
+function focusOverlay(realDt) {
+  const m = S.match, d = S.director;
+  let ids = null, target = 0;
+  if (decision) { ids = decision.sit.actors; target = 1; }
+  else if (d.pending) {
+    // Approche d'une décision : de plus en plus marquée à mesure qu'on s'en rapproche.
+    ids = d.pending.actors;
+    target = Math.max(0.3, Math.min(1, 1 - (pres.head.t - pres.t) / 4));
+  } else if (pres.t - pres.decisionAt < STAGING.afterHold + STAGING.afterRamp) {
+    ids = lastActors;
+    target = 1 - (pres.t - pres.decisionAt) / (STAGING.afterHold + STAGING.afterRamp);
+  } else {
+    const ant = pres.view().frame?.ant;
+    if (ant && ant.tension > 0.35) { ids = ant.ids; target = 0.15 + 0.45 * (ant.tension - 0.35) / 0.65; }
+  }
+  focusK += (target - focusK) * Math.min(1, realDt / 0.25);
+  if (!ids || focusK < 0.03) return null;
+  const set = new Set(ids.map((q) => (typeof q === 'object' ? q.id : q)));
+  return { ids: set, k: focusK, ball: true, human: S.human.id };
 }
 
 function updateHud(force = false) {
@@ -297,7 +347,7 @@ function renderPlan() {
     ${rival ? `<div class="section-t">Votre vis-à-vis</div>
     <div class="card" style="padding:10px 12px">#${rival.number} <b>${esc(rival.name)}</b><br><small style="color:var(--muted)">Vitesse ${rival.attrs.pace} · Accélération ${rival.attrs.accel} · Dribble ${rival.attrs.dribbling} · Centres ${rival.attrs.crossing}</small></div>` : ''}
     <div class="section-t">Commandes</div>
-    <p class="fine" style="text-align:left">Posture et marquage se règlent à tout moment. « Demander le ballon » lance un appel vers l’espace libre le plus proche : le porteur évalue la demande et peut la refuser si la passe est trop risquée. Touchez le terrain (ou un joueur) pour donner un ordre : passe, appel, placement, marquage. Les situations clés suspendent le match : choisissez, ou laissez votre instinct décider. Rythme « Temps forts » : le jeu accélère loin de vous et ralentit dès que vous êtes concerné. Raccourcis : Espace = pause, 1–5 = choix, +/− = vitesse, Échap = fermer.</p>`;
+    <p class="fine" style="text-align:left">Posture et marquage se règlent à tout moment. « Demander le ballon » lance un appel vers l’espace libre le plus proche : le porteur évalue la demande et peut la refuser si la passe est trop risquée. Touchez le terrain (ou un joueur) pour donner un ordre : passe, appel, placement, marquage. Les situations clés suspendent le match : choisissez, ou laissez votre instinct décider. Rythme « Temps forts » : le jeu accélère loin de vous et ralentit dès que vous êtes concerné. Avant chaque décision, le jeu ralentit progressivement pour montrer la construction de l’action ; « Revoir » rejoue les secondes précédentes. Raccourcis : Espace = pause, 1–5 = choix, R = revoir, +/− = vitesse, Échap = fermer.</p>`;
   $$('#segPosture button').forEach((b) => b.classList.toggle('reco', b.dataset.v === coach.mentality));
 }
 
@@ -316,6 +366,8 @@ function initControls() {
     setRhythm(order[(order.indexOf(settings.rhythm) + 1) % order.length]);
     toast(`Rythme : ${RHYTHMS[settings.rhythm].label}`);
   });
+  $('#replayBtn').addEventListener('click', (e) => { e.stopPropagation(); startReplayUI(); });
+  $('#replayStop').addEventListener('click', (e) => { e.stopPropagation(); endReplayUI(); });
   $('#hintsBtn').addEventListener('click', () => { setHints(!settings.hints); toast(settings.hints ? 'Aides à la décision affichées' : 'Aides à la décision masquées'); });
   const pitch = $('#pitch');
   pitch.addEventListener('click', (e) => onPitchTap(e));
@@ -342,6 +394,7 @@ function initControls() {
   window.addEventListener('keydown', (e) => {
     if (!S || e.target.tagName === 'INPUT') return;
     if (e.key === 'Escape' && menu) { closeMenu(); return; }
+    if (decision && (e.key === 'r' || e.key === 'R')) { pres.replay ? endReplayUI() : startReplayUI(); return; }
     if (decision && /^[1-5]$/.test(e.key)) { const o = decision.sit.options[+e.key - 1]; if (o) choose(o.id); return; }
     if (e.key === ' ') { e.preventDefault(); userPaused = !userPaused; setSpeedUI(userPaused ? 0 : speed); }
     const steps = RHYTHMS[settings.rhythm].speeds.filter((x) => x > 0);
@@ -365,7 +418,6 @@ function setRhythm(r, announce = true) {
   $('#rhythmBtn').textContent = R.label;
   const el = $('#segSpeed');
   if (R.auto) {
-    pacer = new Pacer();
     el.innerHTML = `<button data-v="0" aria-label="Pause">❚❚</button><button data-v="auto" class="auto">Auto</button>`;
   } else {
     if (!R.speeds.includes(speed) || speed === 0) speed = R.default;
@@ -381,16 +433,21 @@ function setRhythm(r, announce = true) {
     setSpeedUI(userPaused ? 0 : speed);
   }));
   setSpeedUI(userPaused ? 0 : speed);
-  $('#paceBadge').classList.toggle('show', !!R.auto);
   if (!announce) return;
 }
 
 function updatePace() {
   const b = $('#paceBadge');
-  if (!pacer) return;
-  const sp = speed >= 10 ? Math.round(speed) : String(Math.round(speed * 10) / 10).replace('.', ',');
-  const slow = pacer.level !== 'calm';
-  b.textContent = slow ? `▶ ×${sp}${pacer.reason ? ` — ${pacer.reason}` : ''}` : `⏩ ×${sp}`;
+  if (!pres || !S) return;
+  const auto = RHYTHMS[settings.rhythm].auto;
+  const v = speedShown;
+  const sp = v >= 10 ? Math.round(v) : String(Math.round(v * 10) / 10).replace('.', ',');
+  const slow = !['calm', 'manual'].includes(pres.level);
+  // En mode manuel, le badge n'apparaît que pendant la mise en scène d'une décision.
+  const show = !decision && !S.match.finished && (auto || slow);
+  b.classList.toggle('show', show);
+  if (!show) return;
+  b.textContent = slow ? `▶ ×${sp}${pres.reason ? ` — ${pres.reason}` : ''}` : `⏩ ×${sp}`;
   b.classList.toggle('slow', slow);
 }
 
@@ -428,7 +485,10 @@ function onPitchTap(ev) {
   if (menu) { closeMenu(); return; }
   const onBallDecision = decision && decision.sit.type === 'ON_BALL';
   if (decision && !onBallDecision) return; // les autres décisions se prennent dans la feuille
+  if (pres.replay || (S.director.pending && !decision)) return; // revoir / arrivée sur une décision
   if (m.finished || m.phase !== 'play') return;
+  // L'ordre s'applique à l'état réel du match : l'affichage rejoint d'abord le moteur.
+  pres.sync();
   const rect = $('#pitch').getBoundingClientRect();
   const sx = ev.clientX - rect.left, sy = ev.clientY - rect.top;
   const pt = renderer.unproject(m, sx, sy);
@@ -457,8 +517,11 @@ function runOrder(o) {
   closeMenu();
   if (o.option) {
     if (decision && decision.sit.type === 'ON_BALL') {
+      lastActors = decision.sit.actors || [];
+      afterOverlay = { arrows: [{ from: { ...h.pos }, to: { ...o.option.point }, color: '#ffe27a', width: 3 }], until: m.time + STAGING.afterHold + STAGING.afterRamp };
       decision = null; hideSheet();
       S.director.resolveCustom(o.option);
+      pres.noteDecision();
     } else executeBallOrder(m, h, o.option, executeOption);
     toast(o.label);
   } else if (o.run) { o.run(); toast(o.label); }
@@ -479,6 +542,8 @@ const COLORS = ['#ffe27a', '#7cf0c5', '#ff9b6b', '#9bb8ff', '#f0a6ff'];
 function showSheet(sit) {
   decision = { sit, start: performance.now() };
   closeMenu();
+  $('#sheet').classList.remove('replaying');
+  $('#replayBtn').disabled = pres.t - pres.frames[0].t < 1;
   $('#sheetKicker').textContent = `${FAMILY[sit.type] && FAMILY[sit.type] !== KICKER[sit.type] ? FAMILY[sit.type] + ' · ' : ''}${KICKER[sit.type] || 'Situation'} · ${minute(sit.clock, S.match.half)}`;
   $('#sheetTitle').textContent = sit.title;
   $('#sheetText').innerHTML = esc(sit.text) + (sit.note ? `<span class="sheet-note" style="display:block">${esc(sit.note)}</span>` : '')
@@ -500,7 +565,7 @@ function showSheet(sit) {
 }
 
 function previewDecision() {
-  if (!decision) return;
+  if (!decision || pres.replay) return;
   const arrows = [], rings = [];
   decision.sit.options.forEach((o, i) => {
     if (!o.preview) return;
@@ -517,7 +582,9 @@ function previewDecision() {
 function tickDecision(now) {
   const lim = decision.sit.timeLimit;
   if (!lim) { $('#timerBar').style.transform = 'scaleX(1)'; return; }
-  if (userPaused || menu) { decision.start += now - (decision.lastNow || now); }
+  // Le temps de décision ne s'écoule pas pendant une pause ou un « revoir ».
+  if (userPaused || menu || pres.replay) { decision.start += now - (decision.lastNow || now); }
+  if (!pres.replay && $('#sheet').classList.contains('replaying')) endReplayUI();
   decision.lastNow = now;
   const k = 1 - (now - decision.start) / (lim * 1000);
   $('#timerBar').style.transform = `scaleX(${Math.max(0, k)})`;
@@ -526,11 +593,35 @@ function tickDecision(now) {
 
 function choose(id, auto = false) {
   if (!decision) return;
+  if (pres.replay) { pres.stopReplay(); endReplayUI(); }
+  const sit = decision.sit;
+  const opt = sit.options.find((o) => o.id === id) || sit.options.find((o) => o.id === sit.defaultId);
+  // Le choix reste dessiné pendant son exécution au ralenti.
+  const col = COLORS[Math.max(0, sit.options.indexOf(opt)) % COLORS.length];
+  afterOverlay = { arrows: (opt?.preview?.arrows || []).map((a) => ({ ...a, color: col, width: 3 })), until: S.match.time + STAGING.afterHold + STAGING.afterRamp };
+  lastActors = sit.actors || [];
   decision = null;
   hideSheet();
   S.director.resolve(id, { auto });
+  pres.noteDecision();
   renderer.overlay.arrows = []; renderer.overlay.rings = [];
   if (auto) toast('Vous agissez à l’instinct');
+}
+
+/** Revoir les secondes précédant la décision (images enregistrées, moteur intact). */
+function startReplayUI() {
+  if (!decision || pres.replay) return;
+  if (!pres.startReplay(STAGING.replaySeconds + 2, 1)) return;
+  $('#sheet').classList.add('replaying');
+  $('#replayBar').classList.add('show');
+  renderer.overlay.arrows = []; renderer.overlay.rings = [];
+}
+
+function endReplayUI() {
+  pres.stopReplay();
+  $('#sheet').classList.remove('replaying');
+  $('#replayBar').classList.remove('show');
+  previewDecision();
 }
 
 function hideSheet() { $('#sheet').classList.remove('show'); }
@@ -568,7 +659,7 @@ function showHalftime() {
     <div class="coach-say"><b>Le coach :</b> ${esc(coachTalk(rep))}</div>
     ${statsHtml()}
     <div class="btn-row"><button class="primary" id="resumeBtn">Seconde période</button></div>`);
-  $('#resumeBtn').addEventListener('click', () => { closeModal(); S.match.startSecondHalf(); });
+  $('#resumeBtn').addEventListener('click', () => { closeModal(); S.match.startSecondHalf(); pres.record(); });
 }
 
 function verdictOf(r) {

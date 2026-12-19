@@ -1,4 +1,4 @@
-# Couloir gauche — prototype V0.1 du moteur de match
+# Couloir gauche — prototype V0.2 du moteur de match
 
 Premier jalon d’un RPG de carrière footballistique **original** : un moteur de
 match 2D simulé en continu, dans lequel le joueur incarne **uniquement le
@@ -10,8 +10,9 @@ ballon, et prend des décisions lorsque le moteur fait naître une situation de
 jeu dans son couloir. Ses choix ont des conséquences réelles dans la simulation.
 
 > Hors périmètre : mode carrière, transferts, menus complexes, fonctionnalités
-> annexes. La V0.1 est consacrée exclusivement à l’expérience de match (voir
-> `docs/BILAN-V0.1.md`). La V0 reste jouable telle quelle dans `foot/v0/`.
+> annexes. Les V0.1 et V0.2 sont consacrées exclusivement à l’expérience de
+> match (voir `docs/BILAN-V0.1.md` et `docs/BILAN-V0.2.md`). Les versions
+> précédentes restent jouables telles quelles : `foot/v0/` et `foot/v01/`.
 
 ## Lancer le prototype
 
@@ -39,11 +40,11 @@ Navigateurs : Chrome, Edge, Firefox, Safari récents (ES2020, Canvas 2D).
    décision** (facultatives) et la graine du match.
 2. **Pendant le match** :
    - **Rythme** (modifiable en match) :
-     - *Temps forts* (par défaut) : 90′ en 3 à 5 minutes réelles. Le moteur
-       simule tout, au même pas de temps ; seule la vitesse d’affichage varie :
-       ×90 quand le jeu est loin de vous, ×12 quand vous participez, ×6 sur une
-       occasion, ×2,5 dans un duel ou sous pression. Un badge indique la vitesse
-       et la raison du ralenti.
+     - *Temps forts* (par défaut) : 90′ en 4 à 6 minutes réelles, décisions
+       comprises. Le moteur simule tout, au même pas de temps ; seule la
+       vitesse d’affichage varie : ×110 quand le jeu est loin de vous, ×14 quand
+       vous participez, ×6 sur une occasion, ×2,5 dans un duel ou sous
+       pression. Un badge indique la vitesse et la raison du ralenti.
      - *Immersif* : ½× à 4× (1,5× par défaut), tout est montré.
      - *Complet* : 1× à 16×, à votre main.
    - **Posture** : Prudent / Équilibré / Offensif (mentalité individuelle qui
@@ -62,6 +63,17 @@ Navigateurs : Chrome, Edge, Firefox, Safari récents (ES2020, Canvas 2D).
      et exécutés par le moteur avec les attributs du joueur : ce n’est pas un
      pilotage au joystick. Pendant un choix balle au pied, toucher un
      coéquipier permet une autre passe que celles proposées.
+   - **Mise en scène des décisions** (V0.2, tous rythmes) : l’affichage est
+     légèrement différé (≤ 0,3 s réelle) sur la simulation ; il voit donc
+     venir chaque décision et ralentit progressivement pour montrer la
+     construction de l’action (≈ ×4,5 trois secondes simulées avant, ≈ ×2,5
+     une seconde avant, ×1,3 à l’arrivée). Le ballon et les joueurs concernés
+     sont discrètement mis en évidence (halo, autres joueurs légèrement
+     atténués). Le bouton **⟲ Revoir** (touche `R`) rejoue les secondes
+     précédant la décision, sans toucher à la simulation, et le temps de
+     décision est suspendu pendant ce revoir. Après le choix, son exécution et
+     ses conséquences immédiates sont montrées au ralenti (×1,6), avec la
+     flèche du choix, puis le jeu ré-accélère progressivement.
    - **Situations interactives** : le match se suspend et propose 2 à 5 choix,
      avec aperçu des trajectoires sur le terrain et le contexte (score, minute,
      fatigue, carton). Risque estimé, conformité aux consignes et choix
@@ -73,7 +85,7 @@ Navigateurs : Chrome, Edge, Firefox, Safari récents (ES2020, Canvas 2D).
    - Les conséquences sur la note s’affichent en direct (« +0,15 · Repli
      défensif efficace », « −0,20 · Repli trop lent »…), y compris pour le
      travail sans ballon.
-   - Clavier : `Espace` pause, `1`–`5` choix, `+`/`−` vitesse, `Échap` ferme
+   - Clavier : `Espace` pause, `1`–`5` choix, `R` revoir, `+`/`−` vitesse, `Échap` ferme
      le menu d’ordres.
 3. **Mi-temps** : bilan, mot du coach (réagit à votre respect des consignes).
 4. **Fin de match** : note finale 1–10, composantes, évolution de la note,
@@ -139,11 +151,12 @@ foot/
   src/diagnostics/            détection des immobilisations anormales
   src/rating/                 évaluation individuelle
   src/commentary/             commentaire en français
-  src/game/                   assemblage d’une partie (session), rythme du match
+  src/game/                   session, rythme du match, présentation différée (presenter.js)
   src/ui/                     rendu Canvas et application
   tests/                      tests automatisés
   tools/                      serveur statique, calibrage, débogage, fumée
   docs/ARCHITECTURE.md        documentation technique détaillée
   docs/BILAN-V0.1.md          bilan des corrections et mesures de la V0.1
-  v0/                         sauvegarde jouable de la V0
+  docs/BILAN-V0.2.md          bilan de la V0.2 (lisibilité des décisions)
+  v0/, v01/                   sauvegardes jouables de la V0 et de la V0.1
 ```
