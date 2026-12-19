@@ -12,6 +12,7 @@ import { HumanController } from '../control/human-controller.js';
 import { SituationDirector } from '../control/situations.js';
 import { PlayerEvaluator } from '../rating/evaluator.js';
 import { createCommentary } from '../commentary/fr.js';
+import { requestBall, trackCallOutcomes } from '../control/call.js';
 
 export const HUMAN_CLUB = 'mirevent';
 export const HUMAN_SLOT = 'LB';
@@ -24,9 +25,10 @@ export const HUMAN_SLOT = 'LB';
  *  level      : 'off' | 'key' | 'all'  (situations interactives)
  *  timeLimit  : secondes pour décider (0 = illimité ; géré par l'interface)
  *  headless   : résolution automatique des décisions (tests)
+ *  hints      : afficher les aides à la décision (risque, consignes, instinct)
  *  onLine     : rappel du commentaire
  */
-export function createSession({ opponent = 'sablecourt', seed = 1, halfLength = 900, level = 'key', timeLimit = 8, headless = false, onLine } = {}) {
+export function createSession({ opponent = 'sablecourt', seed = 1, halfLength = 900, level = 'key', timeLimit = 8, headless = false, hints = true, onLine } = {}) {
   const controller = new HumanController();
   const home = getClub(HUMAN_CLUB), away = getClub(opponent);
   const match = new Match({ home, away, seed, halfLength, controllers: { [`${HUMAN_SLOT}:H`]: controller } });
@@ -35,20 +37,14 @@ export function createSession({ opponent = 'sablecourt', seed = 1, halfLength = 
   const coach = coachBriefing(away, rival ? rival.name : 'leur ailier');
   human.mentality = coach.mentality;
   human.tightMarking = coach.tightMarking;
-  const director = new SituationDirector(match, human, { level, coach, headless, timeLimit });
+  const director = new SituationDirector(match, human, { level, coach, headless, timeLimit, hints });
   const evaluator = new PlayerEvaluator(match, human, { coach });
+  trackCallOutcomes(match);
   const commentary = createCommentary(match, { humanId: human.id, onLine });
   return { match, human, rival, coach, director, evaluator, commentary, controller };
 }
 
 /** Demande de ballon du joueur incarné : appel dans le couloir pendant ~3,5 s. */
 export function callForBall(session) {
-  const { match, human } = session;
-  if (match.possession !== human.team.index || match.phase !== 'play' || human.sentOff) return false;
-  if (match.ball.owner === human) return false;
-  match.callForBall = { player: human, until: match.time + 3.5 };
-  human.intent = { kind: 'call', until: match.time + 3.5, since: match.time };
-  human.nextThink = 0;
-  match.events.emit({ type: 'call_for_ball', t: match.clock(), player: human });
-  return true;
+  return !!requestBall(session.match, session.human);
 }

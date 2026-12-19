@@ -16,7 +16,7 @@
         <div class="brand-mark">◤</div>
         <div>
           <h1>Couloir gauche</h1>
-          <p class="sub">Prototype V0 du moteur de match — vous incarnez le latéral gauche.</p>
+          <p class="sub">Prototype V0.1 du moteur de match — vous incarnez le latéral gauche.</p>
         </div>
       </header>
 
@@ -36,6 +36,14 @@
             <button data-v="2700">Complète 2×45′</button>
           </div>
         </label>
+        <label class="field"><span>Rythme du match</span>
+          <div class="seg" id="segRhythm" role="radiogroup">
+            <button data-v="tempsforts" class="on">Temps forts</button>
+            <button data-v="immersif">Immersif</button>
+            <button data-v="complet">Complet</button>
+          </div>
+          <small class="hint" id="rhythmHint">90′ en 3 à 5 minutes : accéléré quand le jeu est loin de vous, ralenti dès que vous êtes concerné.</small>
+        </label>
         <label class="field"><span>Situations interactives</span>
           <div class="seg" id="segLevel" role="radiogroup">
             <button data-v="off">Aucune</button>
@@ -50,6 +58,13 @@
             <button data-v="14">14 s</button>
             <button data-v="0">Sans limite</button>
           </div>
+        </label>
+        <label class="field"><span>Aides à la décision</span>
+          <div class="seg" id="segHints" role="radiogroup">
+            <button data-v="1" class="on">Affichées</button>
+            <button data-v="0">Masquées</button>
+          </div>
+          <small class="hint">Risque estimé, respect des consignes et choix instinctif (★). Modifiable en match.</small>
         </label>
         <label class="field"><span>Graine du match</span>
           <div class="seed-row"><input id="seed" inputmode="numeric" autocomplete="off" aria-label="Graine"><button id="seedRnd" class="ghost" type="button">Aléatoire</button></div>
@@ -77,6 +92,10 @@
         <canvas id="pitch" aria-label="Terrain"></canvas>
         <div class="toast" id="toast" aria-live="polite"></div>
         <div class="paused-badge" id="pausedBadge">PAUSE</div>
+        <div class="pace-badge" id="paceBadge" aria-live="off"></div>
+        <div class="call-status" id="callStatus" aria-live="polite"></div>
+        <div class="order-menu" id="orderMenu" role="menu" aria-label="Ordres"></div>
+        <div class="notes" id="notes" aria-live="polite"></div>
       </div>
 
       <aside class="panel">
@@ -96,15 +115,8 @@
     <footer class="controls">
       <div class="ctrl-group">
         <span class="lbl">Vitesse</span>
-        <div class="seg speed" id="segSpeed">
-          <button data-v="0" aria-label="Pause">❚❚</button>
-          <button data-v="0.5">½×</button>
-          <button data-v="1">1×</button>
-          <button data-v="2" class="on">2×</button>
-          <button data-v="4">4×</button>
-          <button data-v="8">8×</button>
-          <button data-v="16">16×</button>
-        </div>
+        <div class="seg speed" id="segSpeed"></div>
+        <button class="toggle mini" id="rhythmBtn" title="Changer de rythme">Temps forts</button>
       </div>
       <div class="ctrl-group">
         <span class="lbl">Posture</span>
@@ -116,6 +128,7 @@
       </div>
       <div class="ctrl-group actions">
         <button class="toggle" id="tightBtn" aria-pressed="false">Marquage serré</button>
+        <button class="toggle" id="hintsBtn" aria-pressed="true" title="Afficher les aides à la décision">Aides</button>
         <button class="call" id="callBtn">Demander le ballon</button>
       </div>
     </footer>
@@ -131,7 +144,7 @@
         <div class="timer"><i id="timerBar"></i></div>
       </div>
       <div class="options" id="sheetOptions"></div>
-      <p class="sheet-foot">Sans choix, vous agirez à l’instinct (option ★). Touches 1–5.</p>
+      <p class="sheet-foot" id="sheetFoot">Sans choix, vous agirez à l’instinct. Touches 1–5.</p>
     </div>
 
     <!-- Mi-temps / fin -->

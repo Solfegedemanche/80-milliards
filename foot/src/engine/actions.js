@@ -136,6 +136,9 @@ export function shoot(match, p, { xg, header = false, power = 1, restart = null,
 export function gainPossession(match, p, how = 'control') {
   const ball = match.ball;
   const prevFlight = ball.flight;
+  // L'ancien porteur perd le ballon : sans cela, il resterait marqué « porteur »
+  // et ne serait plus jamais réévalué par son contrôleur (immobilisation).
+  if (ball.owner && ball.owner !== p) ball.owner.hasBall = false;
   ball.owner = p;
   ball.vx = 0; ball.vy = 0; ball.vz = 0; ball.z = 0;
   ball.inHands = p.isGK && how === 'catch';

@@ -1,4 +1,4 @@
-# Architecture technique — moteur de match V0
+# Architecture technique — moteur de match V0.1
 
 Ce document décrit l’organisation du code, le modèle de simulation et les
 points d’extension prévus pour la suite (autres postes, systèmes tactiques,
@@ -52,9 +52,13 @@ engine/      physics.js     ballon (roulement analytique, vol balistique, rebond
 control/     ai-controller.js     contrôleur IA (délègue à engine/ai)
              human-controller.js  contrôleur du joueur incarné + intentions
              situations.js        directeur de situations interactives
+             call.js              demande de ballon (évaluée par le porteur)
+             orders.js            ordres tactiles (sélection d'un partenaire ou d'une zone)
+diagnostics/ stillness.js   détection des immobilisations anormales
 rating/      evaluator.js   notation individuelle
 commentary/  fr.js          commentaire textuel
 game/        session.js     assemblage d’une partie (utilisé par l’interface et les tests)
+             pacing.js      rythmes (Temps forts / Immersif / Complet), régulateur de vitesse
 ui/          renderer.js    rendu Canvas (paysage/portrait), aperçus de décisions
              app.js         écrans, boucle d’animation, commandes, rapport
 ```
@@ -152,11 +156,14 @@ Base : le plan de l’IA (donc placement et marquage cohérents). Modulations :
 - `p.intent` : intention temporaire issue d’une décision (`lunge`, `jockey`,
   `shepherd`, `overlap`, `underlap`, `support`, `recover`, `counterpress`,
   `cutlane`, `track`, `holdline`, `farpost`, `stayWinger`, `counterReady`,
-  `call`). `intentPlan` traduit chaque intention en cible/allure et, le cas
+  `call` ; V0.1 : `boxrun`, `edge`, `split`, `harass`, `tacticalFoul`,
+  `giveandgo`, `goto`). `intentPlan` traduit chaque intention en cible/allure et, le cas
   échéant, en action (tacle au contact). Le moteur tient aussi compte de
   certaines intentions (un défenseur qui temporise réduit les chances de
-  dribble de l’attaquant, l’IA alliée privilégie la passe vers un joueur qui
-  dédouble ou appelle le ballon).
+  dribble de l’attaquant ; une passe vers un joueur qui dédouble, appelle ou
+  attaque la surface est jouée dans sa course). Depuis la V0.1, l’appel ne
+  donne plus aucun bonus à la passe : c’est le porteur qui l’évalue (§ 9).
+- `p.carryTo` : conduite de balle ordonnée par sélection tactile.
 
 ### Directeur de situations (`control/situations.js`)
 Crochet appelé à chaque pas : il détecte, **dans l’état courant**, les
@@ -188,22 +195,24 @@ consignes, obtient en moyenne 6,0 à 7,1.
 
 ## 6. Calibrage (IA contre IA, 16 matchs de 2×45′)
 
-| Mesure (par match) | Moteur | Ordre de grandeur réel |
-|---|---|---|
-| Buts | 2,7 – 3,2 | 2,7 |
-| Tirs | 36 – 39 | 24–26 |
-| Tirs cadrés | 42 % | 33–35 % |
-| xG | 3,1 | 2,6–2,9 |
-| Passes (réussite) | ~1 220 (81 %) | 900–1 000 (80–85 %) |
-| Fautes / jaunes / rouges | 19 / 3,3 / 0,3 | 22 / 3,8 / 0,15 |
-| Corners | 2,5 | 9–10 |
-| Hors-jeu | 1,5 | 3–4 |
-| Buts / xG | ~1,0 | ~1 |
+| Mesure (par match) | V0 | V0.1 (après correction du porteur fantôme) | Ordre de grandeur réel |
+|---|---|---|---|
+| Buts | 2,7 – 3,2 | 3,6 | 2,7 |
+| Tirs | 36 – 39 | 34,8 | 24–26 |
+| Tirs cadrés | 42 % | 40 % | 33–35 % |
+| xG | 3,1 | 2,8 | 2,6–2,9 |
+| Passes (réussite) | 81 % | 82,4 % | 80–85 % |
+| Fautes | 19 | 22 | 22 |
+| Corners | 2,5 | 2,6 | 9–10 |
+| Hors-jeu | 1,5 | 0,8 | 3–4 |
+| Buts / xG | ~1,0 | 1,29 | ~1 |
 
-Écarts connus à travailler : trop de tirs, trop peu de corners et de
-hors-jeu, centres un peu nombreux. Coût : ~10 s de calcul (Node) pour 90
-minutes simulées, soit ~2 ms par seconde de jeu : un facteur 16× en direct
-reste très léger, y compris sur smartphone.
+La correction de l’immobilisation (§ 9) remet en jeu des joueurs qui restaient
+figés : le jeu est plus fluide, un peu plus de buts par rapport aux xG.
+Conformément à la demande, **aucun rééquilibrage** n’a été fait en V0.1.
+Écarts connus : trop de tirs, trop peu de corners et de hors-jeu. Coût :
+~10 s de calcul (Node) pour 90 minutes simulées ; le mode Temps forts (×90)
+reste léger, y compris sur smartphone (≤ 180 pas de simulation par image).
 
 ## 7. Tests
 
@@ -217,7 +226,12 @@ reste très léger, y compris sur smartphone.
   déterminisme par graine, variété des déroulés ;
 - joueur incarné : contrôleur et consignes, situations générées et résolues
   avec leurs conséquences, effet réel d’un choix (dédoubler vs soutien),
-  appel de balle, note dans [1, 10] et sensible aux consignes et aux faits.
+  appel de balle, note dans [1, 10] et sensible aux consignes et aux faits ;
+- V0.1 (`tests/v01.test.js`) : aucune immobilisation incohérente
+  (`StillnessMonitor`), demande de ballon toujours évaluée et jamais imposée
+  sous 80 %, durée réelle du mode Temps forts, absence de répétition
+  rapprochée des situations, choix instinctifs exclus du respect des
+  consignes, ordres tactiles, présence de la sauvegarde V0.
 
 `npm run smoke` lance le prototype dans Chromium (ordinateur + smartphone),
 répond aux décisions et vérifie l’absence d’erreurs.
@@ -236,3 +250,91 @@ répond aux décisions et vérifie l’absence d’erreurs.
   pourront s’y brancher sans toucher au moteur.
 - **Multijoueur / replays** : la simulation étant déterministe par moteur et
   pilotée par contrôleurs, un replay = graine + liste horodatée des décisions.
+
+## 9. V0.1 — expérience de match
+
+### Immobilisation (`engine/actions.js`, `engine/match.js`, `diagnostics/stillness.js`)
+Cause : `gainPossession` ne remettait pas à zéro `hasBall` de l’ancien porteur
+quand le ballon lui était pris directement (tacle, interception au pied). Le
+joueur restait marqué « porteur » ; `thinkAll` saute les porteurs, il n’était
+donc plus jamais réévalué et restait figé pendant que le match continuait
+(≈ 40 épisodes par match, tous joueurs confondus, latéral incarné compris).
+Corrections : remise à zéro dans `gainPossession`, nettoyage des drapeaux
+périmés à chaque pas, `thinkAll` ne saute que le porteur réel en phase de jeu.
+`StillnessMonitor` signale uniquement les incohérences (`blocked`,
+`no_think`, `stale_ball`, `stale_wait`, `frozen_intent`) et ignore les arrêts
+justifiés (ligne tenue, coup de pied arrêté, cible atteinte, joueur sonné).
+Mesure : 0 épisode sur 8 matchs (contre ≈ 40 par match avant).
+
+### Demande de ballon (`control/call.js`)
+`requestBall` cherche l’espace libre le plus proche (4 à 10 m, du côté du but
+adverse, jamais hors-jeu ni à moins de 5 m de la touche) et y envoie le
+joueur. Le porteur IA appelle `respondToCall` à chacune de ses décisions pendant l’appel : il
+accepte si la passe est déjà son meilleur choix, ou si sa réussite estimée
+est ≥ 80 % et sa valeur proche de son meilleur choix ; sinon il refuse avec la
+raison (hors-jeu, hors de portée, ligne fermée, marqué de trop près, il
+préfère une autre option). `trackCallOutcomes` publie ensuite l’issue (reçu,
+intercepté, perdu, sans suite).
+
+Audit V0 (moteur V0, 12 graines, un appel toutes les 8 s) : la réussite des
+passes vers le latéral tombait de 83 % à 24 %, celle de l’équipe de 80 % à
+65 %, la possession de 46 % à 31 %, et les xG concédés doublaient (0,47 →
+0,92).
+
+Audit V0.1 (24 graines identiques avec et sans appels, matchs de 2×15′) :
+
+| | sans appel | un appel toutes les 30 s | un appel toutes les 8 s (abus) |
+|---|---|---|---|
+| Demandes acceptées / refusées ou sans suite | — | 5 / 33 | 17 / 89 |
+| Réussite des passes vers le latéral | 82 % | 76 % | 65 % |
+| Réussite des passes de l’équipe | 79,8 % | 79,3 % | 78,4 % |
+| Possession | 44,5 % | 41,5 % | 42,8 % |
+| xG concédés | 0,45 | 0,57 | 0,43 |
+
+Les pertes de balle dues au bouton ont disparu (réussite des passes de
+l’équipe quasi inchangée). Il reste un coût tactique : en appelant, le
+latéral quitte sa zone et se propose plus haut, dans des espaces plus
+disputés. Les écarts d’xG concédés ne sont pas significatifs (ils varient
+dans les deux sens selon la fréquence).
+
+### Situations (`control/situations.js`)
+Onze types répartis en quatre familles (Défense, Transition, Attaque, Ballon).
+Les options sont construites à partir de l’état réel (espace dans le couloir,
+partenaire en aide, différence de vitesse, attaquants au second poteau,
+alignement de la ligne, options de passe du moteur) et du contexte
+(`context()` : minute, score, fatigue, carton, posture). La consigne du coach
+s’adapte au score et à la minute. Filtrage : intervalle global, intervalle par
+type (9 minutes de match en mode Clés), **impact minimal** (seules les
+situations à fort enjeu suspendent le match) et au moins deux options
+crédibles (balle au pied : options hors d’une fenêtre de valeur écartées ; si
+une seule est raisonnable, le joueur agit à l’instinct sans interruption). La
+lecture du jeu (`read`) ajoute un bruit déterministe lié à l’attribut
+Placement : les risques affichés sont des estimations, pas la vérité. En
+mode Clés : ≈ 16 situations par match de 2×45′, 9 types différents.
+
+### Rythme (`game/pacing.js`)
+Le moteur avance toujours au même pas ; seul le nombre de pas par seconde
+réelle change. `involvement()` classe l’instant (`key`, `player`, `danger`,
+`calm`) et `Pacer` en déduit la vitesse (×2,5 / ×12 / ×6 / ×90) : ralenti
+immédiat, maintien 0,35 s, ré-accélération progressive. Durée réelle mesurée
+(`estimateRealDuration`, 4 s par décision) : 4,2 à 5,9 minutes pour 90′.
+
+### Ordres tactiles (`control/orders.js`)
+`ordersAt(match, p, point)` retourne les ordres pertinents à cet endroit
+(passe à un partenaire, passe dans l’espace, conduite, appel ici, se placer,
+marquer un adversaire) avec la réussite estimée par le moteur ou la raison
+d’indisponibilité. Garde-fous : délai de 2,5 s entre deux ordres, portée de
+30 m, aucune action impossible (hors-jeu, ligne fermée < 12 %). Les ordres
+sont des intentions exécutées avec les attributs du joueur.
+
+### Notation (`rating/evaluator.js`)
+- Normalisation : la défense et le ballon sont ramenés à une note via
+  `6 + 3,6·tanh(0,55·z)` (z = écart à la moyenne d’un latéral IA, rapporté au
+  temps joué) ; la défense ne sature plus à 10.
+- Choix automatiques : les choix « à l’instinct » ne comptent pas dans le
+  respect des consignes ; leurs conséquences négatives sont divisées par deux
+  et marquées « (instinct) ».
+- Travail sans ballon rendu explicite (`rating_note`, affiché en direct) :
+  repli défensif efficace / trop lent, vis-à-vis contenu / a pu filer, second
+  poteau fermé, hors-jeu provoqué, adversaire servi seul, faute tactique.
+- Étalonnage : latéral IA 6,2 ± 1,0 (4,5 à 7,8).

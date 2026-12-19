@@ -1,4 +1,4 @@
-# Couloir gauche — prototype V0 du moteur de match
+# Couloir gauche — prototype V0.1 du moteur de match
 
 Premier jalon d’un RPG de carrière footballistique **original** : un moteur de
 match 2D simulé en continu, dans lequel le joueur incarne **uniquement le
@@ -9,8 +9,9 @@ match à hauteur de footballeur. Il règle sa posture, son marquage, demande le
 ballon, et prend des décisions lorsque le moteur fait naître une situation de
 jeu dans son couloir. Ses choix ont des conséquences réelles dans la simulation.
 
-> Hors périmètre de la V0 : mode carrière, transferts, menus complexes,
-> fonctionnalités annexes.
+> Hors périmètre : mode carrière, transferts, menus complexes, fonctionnalités
+> annexes. La V0.1 est consacrée exclusivement à l’expérience de match (voir
+> `docs/BILAN-V0.1.md`). La V0 reste jouable telle quelle dans `foot/v0/`.
 
 ## Lancer le prototype
 
@@ -24,7 +25,8 @@ npm run serve          # ou : node tools/serve.mjs 8080
 
 Sur smartphone : même adresse via l’IP locale de l’ordinateur (même réseau
 Wi‑Fi), ou n’importe quel hébergement statique. Une fois la branche fusionnée
-sur le site, la page sera servie sous `/foot/` (elle est marquée `noindex`).
+sur le site, la page est servie sous `/foot/` (marquée `noindex`) ; la V0
+archivée sous `/foot/v0/`.
 
 Navigateurs : Chrome, Edge, Firefox, Safari récents (ES2020, Canvas 2D).
 
@@ -32,36 +34,72 @@ Navigateurs : Chrome, Edge, Firefox, Safari récents (ES2020, Canvas 2D).
 
 1. **Avant-match** : choisir l’adversaire (trois styles de jeu différents), lire
    les consignes du coach (posture et marquage recommandés, vis-à-vis direct),
-   régler la durée (2×5′, 2×15′, 2×45′ simulées), la fréquence des situations
-   interactives, le temps de décision et la graine du match.
+   régler la durée (2×5′, 2×15′, 2×45′ simulées), le **rythme**, la fréquence
+   des situations interactives, le temps de décision, les **aides à la
+   décision** (facultatives) et la graine du match.
 2. **Pendant le match** :
-   - **Vitesse** : pause, ½×, 1×, 2×, 4×, 8×, 16×.
+   - **Rythme** (modifiable en match) :
+     - *Temps forts* (par défaut) : 90′ en 3 à 5 minutes réelles. Le moteur
+       simule tout, au même pas de temps ; seule la vitesse d’affichage varie :
+       ×90 quand le jeu est loin de vous, ×12 quand vous participez, ×6 sur une
+       occasion, ×2,5 dans un duel ou sous pression. Un badge indique la vitesse
+       et la raison du ralenti.
+     - *Immersif* : ½× à 4× (1,5× par défaut), tout est montré.
+     - *Complet* : 1× à 16×, à votre main.
    - **Posture** : Prudent / Équilibré / Offensif (mentalité individuelle qui
      déplace réellement la position de référence du joueur).
    - **Marquage serré** : colle le vis-à-vis direct au lieu de défendre en zone.
-   - **Demander le ballon** : appel dans le couloir ; les coéquipiers en tiennent
-     compte dans leur choix de passe.
+   - **Demander le ballon** : appel vers l’espace libre le plus proche (jamais
+     au-delà du hors-jeu ni contre la ligne de touche). Le porteur **évalue** la
+     demande : il refuse si la passe est trop risquée (< 80 % estimé) ou s’il a
+     mieux, et l’interface affiche *acceptée*, *refusée* (avec la raison),
+     *reçue*, *interceptée* ou *sans suite*. La demande n’ajoute aucun bonus
+     artificiel à la passe.
+   - **Ordres tactiles** : touchez un coéquipier, un adversaire ou une zone.
+     Selon le contexte : passe (réussite estimée affichée), passe dans
+     l’espace, conduite de balle, appel à un endroit précis, placement,
+     marquage d’un adversaire. Les ordres sont espacés (2,5 s), limités à 30 m
+     et exécutés par le moteur avec les attributs du joueur : ce n’est pas un
+     pilotage au joystick. Pendant un choix balle au pied, toucher un
+     coéquipier permet une autre passe que celles proposées.
    - **Situations interactives** : le match se suspend et propose 2 à 5 choix,
-     avec aperçu des trajectoires sur le terrain, risque estimé et conformité aux
-     consignes. Sans réponse dans le temps imparti, le joueur agit « à
-     l’instinct » (choix calculé à partir de ses attributs et de sa posture).
+     avec aperçu des trajectoires sur le terrain et le contexte (score, minute,
+     fatigue, carton). Risque estimé, conformité aux consignes et choix
+     instinctif (★) sont des **aides facultatives** (bouton « Aides »). Sans
+     réponse dans le temps imparti, le joueur agit « à l’instinct » ; ces choix
+     automatiques ne pénalisent pas la note de consignes.
    - Onglets : **Direct** (commentaire), **Vous** (note détaillée en direct),
      **Stats**, **Consignes**.
-   - Clavier : `Espace` pause, `1`–`5` choix, `+`/`−` vitesse.
+   - Les conséquences sur la note s’affichent en direct (« +0,15 · Repli
+     défensif efficace », « −0,20 · Repli trop lent »…), y compris pour le
+     travail sans ballon.
+   - Clavier : `Espace` pause, `1`–`5` choix, `+`/`−` vitesse, `Échap` ferme
+     le menu d’ordres.
 3. **Mi-temps** : bilan, mot du coach (réagit à votre respect des consignes).
 4. **Fin de match** : note finale 1–10, composantes, évolution de la note,
    faits marquants, historique de vos décisions et de leurs conséquences.
 
 ### Situations générées par le moteur
 
-| Situation | Déclencheur (détecté dans l’état de la simulation) | Choix |
-|---|---|---|
-| Duel 1 contre 1 | porteur adverse face à vous dans votre couloir | Tacler · Temporiser · Orienter vers l’extérieur |
-| Dédoublement | coéquipier en possession dans le couloir gauche devant vous | Dédoubler · Appel intérieur · Rester en soutien |
-| Transition | perte de balle alors que vous êtes haut | Repli · Contre-pressing · Couper la ligne de passe |
-| Profondeur | appel adverse dans votre dos | Suivre l’appel · Tenir la ligne (hors-jeu) |
-| Centre côté opposé | débordement adverse sur l’autre aile | Fermer le second poteau · Rester sur l’ailier · Rester haut |
-| Ballon dans les pieds | vous recevez le ballon (pressé, haut, ou avec une option de centre/tir) | les meilleures options réelles du moteur (passe sûre, passe progressive, centre, frappe, dribble, dégagement) |
+| Famille | Situation | Déclencheur (état réel de la simulation) | Choix (selon le contexte) |
+|---|---|---|---|
+| Défense | Duel 1 contre 1 | porteur adverse face à vous dans votre couloir | Tacler · Temporiser · Orienter vers l’extérieur (si la place existe) · Attendre l’aide d’un partenaire proche |
+| Défense | 2 contre 1 | deux adversaires sur vous | Attaquer le porteur · Suivre l’appel · Se placer entre les deux |
+| Défense | Pressing | adversaire dos au jeu ou contrôle raté près de vous | Presser · Couper la passe · Rester en place |
+| Défense | Dernier défenseur | vous êtes le dernier rempart | Tacler · Faute tactique (carton probable) · Harceler sans tacler |
+| Défense | Profondeur | appel adverse dans votre dos | Suivre l’appel · Tenir la ligne (selon l’alignement réel) |
+| Défense | Centre côté opposé | débordement sur l’autre aile | Fermer le second poteau (selon les attaquants présents) · Rester sur l’ailier · Rester haut |
+| Transition | Ballon perdu | perte alors que vous êtes haut | Repli · Contre-pressing (si proche) · Couper la ligne de passe |
+| Transition | Contre-attaque | récupération de l’équipe | Se projeter · Appel intérieur · Rester derrière |
+| Attaque | Débordement | partenaire en possession dans votre couloir | Dédoubler · Appel intérieur · Rester en soutien (espace réel indiqué) |
+| Attaque | Appel dans la surface | centre depuis l’autre côté | Attaquer le second poteau · Se placer en retrait · Rester en couverture |
+| Ballon | Ballon dans les pieds | vous recevez le ballon | les options réelles du moteur : passe sûre, progressive, renversement, une-deux, centre, frappe, conduite, dégagement — seulement si plusieurs options se valent |
+
+Le score, la minute, la fatigue, le carton et la posture modifient les
+options, leurs risques et la consigne du coach. Une même situation ne revient
+pas avant 9 minutes de match (4 en mode « Fréquentes ») et seules les
+situations à fort impact suspendent le match (≈ 16 par match en mode
+« Clés », 9 types différents) ; les autres sont jouées à l’instinct.
 
 Rien n’est scripté : l’issue (tacle gagné, faute, élimination, hors-jeu,
 interception, but…) est entièrement produite par la simulation.
@@ -72,14 +110,15 @@ Note de 1 à 10, calculée en continu (voir `docs/ARCHITECTURE.md`) :
 **Consignes** (posture, marquage, choix conformes au plan du coach),
 **Placement** (écart à la position de référence, côté but par rapport au
 vis-à-vis, alignement sur la ligne), **Défense** (duels, tacles, interceptions,
-contres, production du vis-à-vis), **Ballon** (passes, centres, pertes), plus
+contres, repli, second poteau, ligne tenue, vis-à-vis contenu, production du
+vis-à-vis), **Ballon** (passes, centres, pertes), plus
 les faits décisifs (but, passe décisive, erreur menant à un but, penalty
 concédé, expulsion).
 
 ## Tests et outils
 
 ```bash
-npm test                         # tests node:test (≈ 20 s)
+npm test                         # tests node:test (≈ 1 min)
 npm run smoke                    # test de fumée navigateur (Playwright, si installé)
 npm run calibrate -- 16 45       # 16 matchs IA contre IA de 2×45′ : moyennes statistiques
 ```
@@ -96,12 +135,15 @@ foot/
   src/data/                   clubs et effectifs fictifs
   src/tactics/                formations, rôles, consignes, mentalités
   src/engine/                 moteur : physique, actions, règles, tactique, IA, match
-  src/control/                contrôleurs (IA, humain) et directeur de situations
+  src/control/                contrôleurs (IA, humain), situations, demande de ballon, ordres tactiles
+  src/diagnostics/            détection des immobilisations anormales
   src/rating/                 évaluation individuelle
   src/commentary/             commentaire en français
-  src/game/                   assemblage d’une partie (session)
+  src/game/                   assemblage d’une partie (session), rythme du match
   src/ui/                     rendu Canvas et application
   tests/                      tests automatisés
   tools/                      serveur statique, calibrage, débogage, fumée
   docs/ARCHITECTURE.md        documentation technique détaillée
+  docs/BILAN-V0.1.md          bilan des corrections et mesures de la V0.1
+  v0/                         sauvegarde jouable de la V0
 ```

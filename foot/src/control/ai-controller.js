@@ -6,6 +6,7 @@
 // pour n'importe quel poste sans toucher au moteur.
 import { offBallPlan } from '../engine/ai/offball.js';
 import { listOptions, chooseOption } from '../engine/ai/onball.js';
+import { respondToCall } from './call.js';
 
 export class AIController {
   constructor() { this.kind = 'ai'; }
@@ -18,7 +19,10 @@ export class AIController {
   }
   onBall(match, p, restart = null) {
     const opts = listOptions(match, p, { restart });
-    return chooseOption(match, p, opts);
+    const pick = chooseOption(match, p, opts);
+    // Demande de ballon d'un coéquipier : évaluée, jamais imposée.
+    if (match.callForBall && !restart) return respondToCall(match, p, opts, pick) || pick;
+    return pick;
   }
   update() {}
 }

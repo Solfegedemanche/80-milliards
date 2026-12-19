@@ -81,8 +81,21 @@ export function createCommentary(match, { humanId = null, onLine = () => {} } = 
       case 'pass_complete':
         if (isMe(e.player) && e.kind === 'cross') push(e, `Votre centre trouve ${last(e.receiver)} !`, 'you', true);
         break;
+      case 'call_response':
+        if (isMe(e.player)) {
+          if (e.status === 'accepted') push(e, `Demande acceptée : ${e.reason}`, 'good');
+          else if (e.status === 'refused') push(e, `Demande refusée — ${e.reason}`, 'bad');
+          else push(e, `Demande expirée — ${e.reason}`, 'info');
+        }
+        break;
+      case 'call_result':
+        if (isMe(e.player)) push(e, e.text, e.result === 'received' ? 'good' : 'bad', e.result === 'intercepted');
+        break;
+      case 'rating_note':
+        if (isMe(e.player) && e.offBall) push(e, `${e.delta > 0 ? '+' : '−'}${Math.abs(e.delta).toFixed(2).replace('.', ',')} · ${e.text}`, e.delta > 0 ? 'good' : 'bad');
+        break;
       case 'situation_outcome':
-        if (isMe(e.player) && !e.neutral) push(e, e.text, e.good ? 'good' : 'bad');
+        if (isMe(e.player) && !e.neutral) push(e, e.text, e.good === null ? 'info' : e.good ? 'good' : 'bad');
         break;
       case 'halftime': {
         const sc = e.score;
