@@ -18,7 +18,7 @@ function paceFor(d, urgent) {
 export function chasePoint(match, p) {
   const traj = match.traj;
   if (!traj) return match.ball.pos;
-  const ic = interceptOf(p, traj, p.isGK ? 2.9 : 1.75);
+  const ic = interceptOf(p, traj, p.isGK ? 2.4 + p.attrs.gkRushing * 0.008 : 1.75);
   return { x: ic.x, y: ic.y };
 }
 
@@ -90,7 +90,8 @@ function gkPlan(match, p, asg) {
     const cu = uOf(dir, carrier.pos.x);
     const cv = vOf(dir, carrier.pos.y);
     const cover = p.team.outfield.some((d) => uOf(dir, d.pos.x) < cu - 0.5 && Math.abs(vOf(dir, d.pos.y) - cv) < 4);
-    if (cu < 16 && Math.abs(cv - 34) < 11 && !cover) {
+    // Sorties (V1.2) : un gardien qui sort bien attaque plus tôt l'attaquant seul.
+    if (cu < 11 + p.attrs.gkRushing * 0.08 && Math.abs(cv - 34) < 11 && !cover) {
       const g = ownGoal(dir);
       const t = { x: g.x + (carrier.pos.x - g.x) * 0.45, y: g.y + (carrier.pos.y - g.y) * 0.45 };
       return { target: t, pace: 'sprint', mode: 'narrow' };
@@ -163,7 +164,7 @@ function attackPlan(match, p) {
     const pressC = pressureAt(carrier.pos, team.opponent.active);
     if (p.runUntil > now) {
       // Jouer avec la ligne : l'appréciation dépend du placement (attribut).
-      const err = (1 - p.attrs.positioning / 100) * 1.2;
+      const err = (1 - p.attrs.positioning / 100) * 1.2 * (1 + (1 - p.attrs.concentration / 100) * (1 - p.stamina) * 1.5);
       const ru = Math.min(offU - 0.4 + match.rng.gauss(0, err * 0.5), PITCH.L - 6);
       const rv = vOf(dir, p.pos.y) + (34 - vOf(dir, p.pos.y)) * 0.15;
       base = toWorld(dir, { x: Math.max(ru, u), y: rv });

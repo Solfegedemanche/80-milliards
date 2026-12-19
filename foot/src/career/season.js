@@ -23,8 +23,11 @@ import { clamp } from '../core/vec.js';
 import { PROFILES } from '../data/teams.js';
 import { getFormation } from '../tactics/formations.js';
 import { POSITIONS } from '../roles/roles.js';
-import { APTITUDES, YOUTH_OFFSET, overall, familyOfPosition, aptitudeSet, strengthsWeaknesses, ATTR_LABELS } from './player.js';
-import { PROGRAM, enginePlayer, profileSlot } from './drills.js';
+import { YOUTH_OFFSET, overall, familyOfPosition, strengthsWeaknesses, ATTR_LABELS } from './player.js';
+import { enginePlayer, profileSlot } from './drills.js';
+import { SKILLS, SKILL_WEIGHTS, skillsFor, engineAttrs, skillsFromAttrs, traitsFromAttrs } from './skills.js';
+import { createStore, grantXp, ratingMultiplier, sessionMultiplier, matchRawXp, ceilingOf } from './progression.js';
+import { buildSessions, sessionRawXp, expressIntensity, cleanSkills } from './training.js';
 import { ACADEMIES, academyById } from './academies.js';
 
 export const SEASON_WEEKS = 8;
@@ -42,6 +45,8 @@ const SESSION_KINDS = {
   tech: { label: 'Séance technique', short: 'Technique' },
   tactic: { label: 'Séance tactique', short: 'Tactique' },
   opposition: { label: 'Opposition', short: 'Opposition' },
+  athletic: { label: 'Préparation athlétique', short: 'Athlétique' },
+  specific: { label: 'Travail spécifique', short: 'Spécifique' },
 };
 
 // ------------------------------------------------------------------ utilitaires
@@ -170,7 +175,9 @@ function buildLeague(season, ac) {
     const games = [];
     for (let i = 0; i < arr.length / 2; i++) {
       const a = arr[i], b = arr[arr.length - 1 - i];
-      games.push((r + i) % 2 ? { h: b, a } : { h: a, a: b });
+      // Alternance domicile/extérieur : le pivot alterne chaque journée, les autres
+      // selon leur rang (ils glissent d'un cran par journée) — au plus 2 de suite.
+      games.push((i === 0 ? r % 2 : i % 2) ? { h: b, a } : { h: a, a: b });
     }
     rounds.push(games);
     arr.splice(1, 0, arr.pop());
@@ -202,18 +209,21 @@ export function createSeason(career) {
   season.squad = buildSquad(season, profile, ac);
   season.league = buildLeague(season, ac);
   const fam = profile.family || familyOfPosition(profile.position);
+  const skills = profile.skills || skillsFromAttrs(profile.attrs, fam);
+  const traits = profile.traits || traitsFromAttrs(profile.attrs);
+  const attrs = engineAttrs(skills, traits);
+  season.v = 2;
   season.me = {
-    attrs: { ...profile.attrs }, startAttrs: { ...profile.attrs },
-    ovr: overall(profile.attrs, fam), startOvr: overall(profile.attrs, fam),
+    attrs, startAttrs: { ...attrs },
+    store: createStore(skills), startSkills: { ...skills }, traits,
+    ovr: overall(attrs, fam), startOvr: overall(attrs, fam),
     form: 0, fatigue: 10, injured: 0,
     trust: signed.status === 'offre' ? 50 : 42,
     rel: { captain: 50, rival: 50 },
-    xp: Object.fromEntries(aptitudeSet(profile.position).map((a) => [a.id, 0])),
-    gains: Object.fromEntries(aptitudeSet(profile.position).map((a) => [a.id, 0])),
     focus: null,
     stats: { apps: 0, starts: 0, subs: 0, minutes: 0, goals: 0, assists: 0, saves: 0, cleanSheets: 0, ratings: [], bench: 0, out: 0, trainings: 0, trainingScores: [] },
   };
-  season.me.focus = coachAdvice(season, profile).axis;
+  season.defaultProgram = { mode: 'coach', skills: [], intensity: 'auto' };
   startWeek(season, profile);
   return season;
 }
@@ -221,7 +231,7 @@ export function createSeason(career) {
 // ------------------------------------------------------------------ coach
 
 /** Libellés des axes de progression du poste. */
-export function axesOf(profile) { return aptitudeSet(profile.position); }
+export function axesOf(profile) { return skillsFor(profile.family || familyOfPosition(profile.position)).map((k) => ({ id: k, label: SKILLS[k].label })); }
 
 /**
  * Conseil du coach, adapté au profil : l'axe lié à la plus grosse faiblesse
@@ -230,12 +240,8 @@ export function axesOf(profile) { return aptitudeSet(profile.position); }
 export function coachAdvice(season, profile) {
   const fam = familyOfPosition(profile.position);
   const { weaknesses } = strengthsWeaknesses(season.me.attrs, fam, 4);
-  const set = aptitudeSet(profile.position);
-  let axis = set[0].id;
-  for (const w of weaknesses) {
-    const a = set.find((x) => x.attrs.includes(w.k));
-    if (a) { axis = a.id; break; }
-  }
+  const skills = recommendSkills(season, fam);
+  const axis = skills[0];
   const t = season.me.trust;
   const ac = academyById(season.academyId);
   const C = CONSIGNES[fam] || CONSIGNES.CM;
@@ -243,14 +249,30 @@ export function coachAdvice(season, profile) {
   const mentality = t < 40 ? 'prudent' : arch.mentality;
   const prudence = t < 40 ? ' Pour l’instant, joue simple : je veux de la fiabilité avant le reste.' : t > 70 ? ' Tu as ma confiance : prends des initiatives.' : '';
   return {
-    axis,
-    axisLabel: set.find((a) => a.id === axis).label,
+    axis, skills,
+    axisLabel: SKILLS[axis].label,
     why: weaknesses.length ? `Tes manques actuels : ${weaknesses.slice(0, 2).map((w) => w.label.toLowerCase()).join(', ')}.` : 'Profil équilibré : consolide ce qui fait ta force.',
     title: arch.title,
     consigne: arch.text + prudence,
     mentality,
     philosophy: ac.philosophy,
   };
+}
+
+/**
+ * Trois habilités recommandées : celles qui comptent pour le poste et où la
+ * marge de progression est la plus grande (pondérée par l'importance), en
+ * variant d'une semaine à l'autre pour ne pas répéter le même programme.
+ */
+export function recommendSkills(season, fam) {
+  const st = season.me.store;
+  const pp = season.pp || { family: fam };
+  const recent = new Set((season.history || []).slice(-1).flatMap((h) => h.program || []));
+  const scored = Object.entries(SKILL_WEIGHTS[fam]).map(([k, w]) => {
+    const v = st.skills[k], room = Math.max(0, ceilingOf(pp, k) - v);
+    return { k, s: w * (4 + room) * (recent.has(k) ? 0.8 : 1) + (st.sxp[k] || 0) * 0.04 };
+  }).sort((a, b) => b.s - a.s);
+  return scored.slice(0, 3).map((x) => x.k);
 }
 
 const CONSIGNES = {
@@ -306,20 +328,19 @@ export function startWeek(season, profile) {
   // La confiance s'use : elle se regagne chaque semaine.
   if (w > 1) me.trust = me.trust + (50 - me.trust) * 0.07;
   for (const m of season.squad) m.fatigue = Math.round(m.fatigue * 0.45);
-  const fam = familyOfPosition(profile.position);
-  const prog = PROGRAM[fam];
   const advice = coachAdvice(season, profile);
+  const dp = season.defaultProgram || { mode: 'coach', skills: [] };
+  const program = { mode: dp.mode === 'custom' && dp.skills.length ? 'custom' : 'coach', skills: dp.mode === 'custom' && dp.skills.length ? dp.skills.slice() : advice.skills.slice() };
+  me.focus = program.skills[0];
   const fx = fixtureOf(season, w);
   season.cur = {
     week: w,
     step: 'plan',
     advice,
     fixture: { home: fx.home, oppId: fx.opp.id },
-    sessions: [
-      { day: DAYS[0], kind: 'tech', templateId: prog.tech[(w - 1) % prog.tech.length], intensity: 'normale', done: false },
-      { day: DAYS[1], kind: 'tactic', templateId: prog.tactic[(w - 1) % prog.tactic.length], intensity: 'normale', done: false },
-      { day: DAYS[2], kind: 'opposition', templateId: null, intensity: 'normale', done: false },
-    ],
+    program,
+    sessions: buildSessions(season.seed, w, season.family, program, DAYS),
+    progress: [],
     event: pickEvent(season, profile),
     selection: null,
     match: null,
@@ -334,8 +355,27 @@ export function startWeek(season, profile) {
 
 /** Choix de l'axe de progression de la semaine. */
 export function setFocus(season, axisId) {
-  if (!season.me.xp.hasOwnProperty(axisId)) throw new Error('Axe inconnu');
-  season.me.focus = axisId;
+  return setProgram(season, { mode: 'custom', skills: [axisId] });
+}
+
+/**
+ * Programme de la semaine : « coach » (recommandé) ou « custom » (1 à 3
+ * habilités choisies). saveDefault enregistre le choix comme programme par
+ * défaut (utilisé par la semaine express et les semaines suivantes).
+ */
+export function setProgram(season, { mode = 'custom', skills = [], saveDefault = false, intensity = null } = {}) {
+  const cur = season.cur;
+  const fam = season.family;
+  const list = mode === 'coach' ? cur.advice.skills.slice() : cleanSkills(skills, fam);
+  if (!list.length) throw new Error('Programme vide');
+  if (cur.step === 'plan' || cur.step === 'training') {
+    cur.program = { mode, skills: list };
+    season.me.focus = list[0];
+    // Les séances non faites suivent le nouveau programme.
+    const fresh = buildSessions(season.seed, season.week, fam, cur.program, DAYS);
+    cur.sessions = cur.sessions.map((s, i) => (s.done ? s : fresh[i]));
+  }
+  if (saveDefault) season.defaultProgram = { mode, skills: mode === 'custom' ? list : [], intensity: intensity || season.defaultProgram?.intensity || 'auto' };
   return season;
 }
 
@@ -343,7 +383,8 @@ export function setFocus(season, axisId) {
 export function confirmPlan(season) {
   if (season.cur.step !== 'plan') return season;
   season.cur.step = 'training';
-  season.cur.followsCoach = season.me.focus === season.cur.advice.axis;
+  const P = season.cur.program;
+  season.cur.followsCoach = P.mode === 'coach' || P.skills.some((k) => season.cur.advice.skills.includes(k));
   return season;
 }
 
@@ -373,12 +414,14 @@ export function completeSession(season, idx, { score = null, played = false, int
   const sc = score == null ? simulatedScore(season, idx) : clamp(score, 0, 1);
   const rng = rngOf(season, 'xp', season.week, idx);
   const ac = academyById(season.academyId);
-  // Gain : qualité de la séance × intensité × marge × fatigue × hasard.
-  const headroom = clamp((season.potentialHigh ?? me.startOvr + 18) - me.ovr, 2, 22) / 15;
+  // Gain : qualité de la séance × intensité × fatigue × encadrement × hasard ;
+  // l'âge, le talent et la marge sont appliqués par la jauge (progression.js).
   const fat = me.fatigue > 70 ? 0.6 : me.fatigue > 55 ? 0.82 : 1;
-  const engaged = played ? 1.15 : 1; // jouer la séance soi-même : un peu plus d'apprentissage
-  const gain = 0.21 * (0.8 + 0.08 * ac.training) * I.xp * (0.45 + sc) * headroom * fat * engaged * rng.float(0.65, 1.35);
-  distributeXp(season, gain, s.kind);
+  const engaged = played ? 1.12 : 1; // jouer la séance soi-même : un peu plus d'apprentissage
+  const mult = sessionMultiplier(sc) * I.xp * fat * engaged * (0.86 + 0.04 * ac.training) * rng.float(0.85, 1.15);
+  const raw = sessionRawXp(s, season.cur.program, season.family, XP_SESSION);
+  const got = award(season, `w${season.week}:s${idx}`, raw, mult, `${s.day} · ${s.title}`, 'training');
+  const gain = got ? got.total : 0;
   me.fatigue = clamp(me.fatigue + I.fatigue + (s.kind === 'opposition' ? 3 : 0), 0, 100);
   const trustD = (sc - 0.52) * (s.kind === 'opposition' ? 6 : 4) + I.trust;
   me.trust = clamp(me.trust + trustD, 0, 100);
@@ -389,7 +432,7 @@ export function completeSession(season, idx, { score = null, played = false, int
     me.injured = 1; knock = true;
     season.cur.notes.push({ type: 'bad', text: 'Douleur à la cuisse après la séance : le staff médical vous arrête pour le week-end.' });
   }
-  Object.assign(s, { done: true, score: Math.round(sc * 100), played, gain: round1(gain * 100) / 100, trustD: round1(trustD), knock });
+  Object.assign(s, { done: true, score: Math.round(sc * 100), played, gain: Math.round(gain), trustD: round1(trustD), knock });
   // Les concurrents s'entraînent aussi.
   trainSquad(season, idx);
   if (nextSessionIndex(season) < 0) season.cur.step = season.cur.event ? 'event' : 'selection';
@@ -397,52 +440,73 @@ export function completeSession(season, idx, { score = null, played = false, int
   return season;
 }
 
-/** Gestion rapide : toutes les séances restantes simulées, intensité conseillée. */
+/**
+ * Semaine express : séances restantes simulées avec le programme par défaut
+ * (ou celui du coach), à une intensité adaptée à la fatigue et aux pépins
+ * (récupération imposée si nécessaire).
+ */
 export function simulateTraining(season) {
+  const pref = season.defaultProgram?.intensity || 'auto';
   let i;
-  while ((i = nextSessionIndex(season)) >= 0) completeSession(season, i, { intensity: suggestedIntensity(season.me.fatigue) });
+  while ((i = nextSessionIndex(season)) >= 0) completeSession(season, i, { intensity: expressIntensity(season.me, i, pref) });
   return season;
 }
 
-function distributeXp(season, gain, kind) {
-  const me = season.me;
-  const ids = Object.keys(me.xp);
-  const share = { [me.focus]: 0.62 };
-  // Le reste va aux axes que la séance sollicite naturellement.
-  const natural = kind === 'tactic' ? ['lecture', 'placement', 'defense', 'mental'] : kind === 'tech' ? ['technique', 'attaque', 'pied', 'prise', 'reflexes'] : ['physique', 'vitesse', 'detente', 'mental', 'defense'];
-  const others = ids.filter((id) => id !== me.focus);
-  const nat = others.filter((id) => natural.includes(id));
-  const rest = 0.38;
-  for (const id of others) share[id] = (share[id] || 0) + (nat.length ? (nat.includes(id) ? rest * 0.7 / nat.length : rest * 0.3 / (others.length - nat.length || 1)) : rest / others.length);
-  for (const id of ids) me.xp[id] += gain * (share[id] || 0);
-  season.cur.xpWeek += gain;
-  applyXp(season);
+// ------------------------------------------------------------------ expérience
+
+/** Échelle des points bruts (calibrée sur des carrières simulées, voir tools/progress-v12.mjs). */
+export const XP_SESSION = 17;
+/** Points bruts d'un match complet (90′) d'implication moyenne pour le poste. */
+export const XP_MATCH = 80;
+/**
+ * Volume brut moyen du relevé d'actions par poste sur 90′ (mesuré) : le total
+ * d'un match est ramené à XP_MATCH × temps joué, modulé de −25 % à +30 % selon
+ * l'implication réelle. Un gardien ou un défenseur peu sollicité n'est donc pas
+ * pénalisé par rapport à un milieu qui touche beaucoup de ballons ; les actions
+ * réalisées décident des habilités qui progressent.
+ */
+export const MATCH_RAW_NORM = { GK: 51, CB: 96, FB: 115, DM: 93, CM: 74, AM: 56, W: 51, ST: 45 };
+
+/** Points bruts d'un match, normalisés par poste et par temps joué. */
+export function matchXp(season, summary) {
+  const f = clamp((summary.minutes || 0) / 90, 0, 1);
+  const raw = summary.xpRaw || spread(season, season.cur.program.skills, 1);
+  const tot = Object.values(raw).reduce((a, b) => a + b, 0);
+  if (!(tot > 0) || f <= 0) return {};
+  const E = (MATCH_RAW_NORM[season.family] || 70) * f;
+  const target = XP_MATCH * f * (summary.xpRaw ? clamp(tot / E, 0.75, 1.3) : 1);
+  return Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, (v / tot) * target]));
+}
+
+/** Habilités associées aux anciens « axes » (événements, alternatives). */
+const AXIS_SKILLS = {
+  lecture: ['anticipation', 'vision'], placement: ['positioning', 'concentration'],
+  mental: ['concentration', 'composure'], physique: ['stamina', 'strength'],
+};
+
+/** Répartit des points bruts sur une liste d'habilités du poste. */
+function spread(season, keys, total) {
+  const ok = keys.filter((k) => skillsFor(season.family).includes(k));
+  const list = ok.length ? ok : season.cur.program.skills;
+  return Object.fromEntries(list.map((k) => [k, total / list.length]));
 }
 
 /**
- * Expérience nécessaire pour le prochain cran d'un axe : proportionnelle au
- * nombre d'attributs liés, et croissante (rendements décroissants : insister
- * toujours sur le même axe rapporte de moins en moins).
+ * Crédite une source d'expérience (clé unique : jamais deux fois) et met à
+ * jour les attributs moteur et le niveau général.
  */
-export function xpNeeded(season, aptId) {
-  const a = APTITUDES[season.isGK ? 'GK' : 'outfield'].find((x) => x.id === aptId);
-  return Math.max(0.6, a.attrs.length / 3) * (1 + 0.45 * (season.me.gains[aptId] || 0));
-}
-
-/** Convertit l'expérience accumulée en points d'attributs (un cran = +1 sur chaque attribut lié). */
-function applyXp(season) {
+function award(season, key, raw, mult, label, kind) {
   const me = season.me;
-  const set = APTITUDES[season.isGK ? 'GK' : 'outfield'];
-  for (const a of set) {
-    let need;
-    while (me.xp[a.id] >= (need = xpNeeded(season, a.id))) {
-      me.xp[a.id] -= need;
-      for (const k of a.attrs) me.attrs[k] = clampAttr(me.attrs[k] + 1);
-      me.gains[a.id] = (me.gains[a.id] || 0) + 1;
-      season.cur.notes.push({ type: 'good', text: `Progrès : ${a.label} (${a.attrs.map((k) => ATTR_LABELS[k] || k).join(', ')} +1).` });
-    }
-  }
+  const got = grantXp(me.store, raw, { key, mult, age: season.pp?.age ?? 16, profile: season.pp });
+  if (!got) return null;
+  me.attrs = engineAttrs(me.store.skills, me.traits);
   me.ovr = overall(me.attrs, season.family);
+  if (season.cur) {
+    season.cur.xpWeek += got.total;
+    season.cur.progress.push({ key, label, kind, mult: got.mult, total: got.total, detail: got.detail.slice(0, 8), ups: got.ups });
+    for (const u of got.ups) season.cur.notes.push({ type: 'good', text: `Progrès : ${SKILLS[u.k].label} passe à ${u.to}.` });
+  }
+  return got;
 }
 
 function trainSquad(season, idx) {
@@ -593,11 +657,10 @@ export function resolveEvent(season, profile, choiceId) {
   if (ef.fatigue) me.fatigue = clamp(me.fatigue + ef.fatigue, 0, 100);
   if (ef.captain) me.rel.captain = clamp(me.rel.captain + ef.captain, 0, 100);
   if (ef.rival) me.rel.rival = clamp(me.rel.rival + ef.rival, 0, 100);
-  if (ef.xpFocus) { me.xp[me.focus] += ef.xpFocus; season.cur.xpWeek += ef.xpFocus; }
-  if (ef.xpAxis) {
-    const id = ef.xpAxis.find((a) => me.xp.hasOwnProperty(a)) || me.focus;
-    me.xp[id] += ef.xp; season.cur.xpWeek += ef.xp;
-  }
+  const evRaw = {};
+  const addRaw = (r) => { for (const [k, v] of Object.entries(r)) evRaw[k] = (evRaw[k] || 0) + v; };
+  if (ef.xpFocus) addRaw(spread(season, season.cur.program.skills, ef.xpFocus * XP_SESSION * 2.2));
+  if (ef.xpAxis) addRaw(spread(season, ef.xpAxis.flatMap((a) => AXIS_SKILLS[a] || []), ef.xp * XP_SESSION * 2.2));
   if (ef.risk && rng.chance(ef.risk + Math.max(0, me.fatigue - 70) / 100)) {
     me.injured = 1; result = 'Vous serrez les dents… jusqu’à la contracture. Forfait ce week-end.';
   }
@@ -617,13 +680,14 @@ export function resolveEvent(season, profile, choiceId) {
   if (ef.setpiece) {
     const fam = season.family;
     const skill = fam === 'GK' ? (me.attrs.reflexes + me.attrs.diving) / 2 : (me.attrs.technique + me.attrs.crossing + me.attrs.finishing) / 3;
+    // Référence : profil type du poste (même échelle que les attributs).
     const base = fam === 'GK' ? PROFILES.GK.reflexes + YOUTH_OFFSET : (PROFILES[fam].technique + PROFILES[fam].crossing + PROFILES[fam].finishing) / 3 + YOUTH_OFFSET;
     ok = skill + rng.gauss(0, 4) >= base;
     me.trust = clamp(me.trust + (ok ? 3 : -1), 0, 100);
     result = ok ? (fam === 'GK' ? 'Vous en arrêtez trois sur huit. Le coach hoche la tête.' : 'Vos ballons arrivent dans la bonne zone. Vous êtes ajouté à la liste des tireurs.') : (fam === 'GK' ? 'Ils marquent presque tout. Il faudra travailler.' : 'Les ballons manquent de précision. Il faudra travailler.');
   }
   if (result == null) result = ch.result(season, ok);
-  applyXp(season);
+  if (Object.keys(evRaw).length) award(season, `w${season.week}:event`, evRaw, 1, ev.title, 'event');
   ev.choice = ch.id; ev.result = result;
   season.cur.step = 'selection';
   computeSelection(season);
@@ -782,8 +846,13 @@ export function summarizeLeagueMatch(session, { simulated = false } = {}) {
     sub: !!before,
     highlights: (rep.highlights || []).slice(0, 6).map((x) => ({ t: Math.round(x.t), text: x.text, delta: x.delta })),
     decisions: session.director.history.length,
+    // Expérience : relevé des actions réelles du moteur (identique joué ou simulé).
+    xpRaw: session.ledger ? roundRaw(matchRawXp(session.ledger, rep, session.evaluator.family || 'FB')) : null,
+    xpCount: session.ledger ? { ...session.ledger.count } : null,
   };
 }
+
+function roundRaw(r) { return Object.fromEntries(Object.entries(r).filter(([, v]) => v > 0).map(([k, v]) => [k, Math.round(v * 100) / 100])); }
 
 /** Résultat d'une équipe : modèle de Poisson sur l'écart de niveau. */
 function poisson(rng, lambda) {
@@ -829,9 +898,12 @@ export function recordWeekMatch(season, profile, summary = null) {
     me.form = clamp(me.form * 0.5 + (summary.rating - 6.3) * 1.3, -3, 3);
     me.trust = clamp(me.trust + (summary.rating - 6.2) * 4 * (summary.minutes >= 60 ? 1 : 0.6), 0, 100);
     me.fatigue = clamp(me.fatigue + summary.minutes * 0.22, 0, 100);
-    // Expérience de match : précieuse, surtout au début.
-    const g = 0.32 * (summary.minutes / 90) * clamp(summary.rating / 6.5, 0.6, 1.4) * rngOf(season, 'mxp', season.week).float(0.7, 1.3);
-    distributeXp(season, g, 'opposition');
+    // Expérience de match : les actions réelles désignent les habilités, la
+    // note fixe le multiplicateur (un mauvais match fait progresser, moins).
+    const raw = matchXp(season, summary);
+    const mult = ratingMultiplier(summary.rating);
+    const got = award(season, `w${season.week}:match`, raw, mult, `Match contre ${opp.name}`, 'match');
+    if (got) res.xp = { total: got.total, mult: got.mult, ups: got.ups };
   } else {
     if (sel.status === 'remplacant') me.stats.bench++; else me.stats.out++;
     me.form = clamp(me.form * 0.7, -3, 3);
@@ -887,6 +959,10 @@ export const ALTERNATIVES = [
   { id: 'video', label: 'Analyse vidéo du match', text: 'Vous analysez le match de l’équipe avec le staff : lecture du jeu et placement.', fatigue: -6, xp: 0.18, trust: 2.5, axis: ['lecture', 'placement'] },
 ];
 
+const RESERVE_SKILLS = { GK: ['reflexes', 'positioning', 'handling', 'kicking'], CB: ['tackling', 'heading', 'positioning', 'marking'], FB: ['stamina', 'crossing', 'marking', 'pace'],
+  DM: ['interceptions', 'shortPassing', 'positioning', 'tackling'], CM: ['shortPassing', 'stamina', 'vision', 'firstTouch'], AM: ['vision', 'firstTouch', 'creativity', 'dribbling'],
+  W: ['dribbling', 'pace', 'crossing', 'finishing'], ST: ['finishing', 'anticipation', 'strength', 'firstTouch'] };
+
 export function chooseAlternative(season, altId) {
   const cur = season.cur;
   if (cur.alt) return season;
@@ -899,13 +975,11 @@ export function chooseAlternative(season, altId) {
     rating = round1(clamp(rng.gauss(6.3 + (me.ovr - 60) * 0.08 + me.form * 0.1, 0.6), 4, 9));
     me.form = clamp(me.form * 0.7 + (rating - 6.3) * 0.6, -3, 3);
   }
-  const gain = a.xp * q * (rating ? clamp(rating / 6.5, 0.7, 1.3) : 1);
-  if (a.focus) { me.xp[me.focus] += gain; season.cur.xpWeek += gain; }
-  else if (a.axis) { const id = a.axis.find((k) => me.xp.hasOwnProperty(k)) || me.focus; me.xp[id] += gain; season.cur.xpWeek += gain; }
-  else distributeXp(season, gain, 'opposition');
+  const total = a.xp * XP_SESSION * 2.2 * q;
+  const keys = a.focus ? season.cur.program.skills : a.axis ? a.axis.flatMap((x) => AXIS_SKILLS[x] || []) : RESERVE_SKILLS[season.family];
+  award(season, `w${season.week}:alt`, spread(season, keys, total), rating ? ratingMultiplier(rating) : 1, a.label, 'alt');
   me.fatigue = clamp(me.fatigue + a.fatigue, 0, 100);
   me.trust = clamp(me.trust + a.trust, 0, 100);
-  applyXp(season);
   cur.alt = { id: a.id, label: a.label, rating, text: a.id === 'reserve' ? `Note en réserve : ${String(rating).replace('.', ',')}.` : a.text };
   return season;
 }
@@ -915,17 +989,18 @@ export function chooseAlternative(season, altId) {
 /** Clôt la semaine et ouvre la suivante (ou termine les huit semaines). */
 export function closeWeek(season, profile) {
   const cur = season.cur;
+  if (season.phase === 'done' || !cur) return season; // jamais au-delà de la huitième semaine
   if (cur.step !== 'review') throw new Error('Semaine non terminée');
   const me = season.me;
   if (me.injured) me.injured = 0;
   season.history.push({
-    week: cur.week, focus: me.focus, followsCoach: cur.followsCoach,
+    week: cur.week, focus: me.focus, followsCoach: cur.followsCoach, program: cur.program.skills.slice(), programMode: cur.program.mode,
     sessions: cur.sessions.map((s) => ({ kind: s.kind, templateId: s.templateId, intensity: s.intensity, score: s.score, played: s.played })),
     event: cur.event ? { id: cur.event.id, title: cur.event.title, choice: cur.event.choice, result: cur.event.result } : null,
     selection: { status: cur.selection.status, rank: cur.selection.rank },
     match: cur.match, alt: cur.alt,
     ovr: me.ovr, trust: Math.round(me.trust), fatigue: Math.round(me.fatigue), form: round1(me.form),
-    xp: round1(cur.xpWeek * 100) / 100, notes: cur.notes,
+    xp: Math.round(cur.xpWeek), notes: cur.notes, progress: cur.progress,
   });
   if (cur.followsCoach) me.trust = clamp(me.trust + 0.8, 0, 100);
   if (season.week >= SEASON_WEEKS) { season.phase = 'done'; season.cur = null; return season; }
@@ -936,6 +1011,7 @@ export function closeWeek(season, profile) {
 
 /** Semaine entièrement simulée (tests, « gestion rapide » complète). */
 export function simulateWeek(season, profile, { simulateMatch = null, alt = 'individual' } = {}) {
+  if (season.phase === 'done' || !season.cur) return season;
   if (season.cur.step === 'plan') confirmPlan(season);
   if (season.cur.step === 'training') simulateTraining(season);
   if (season.cur.step === 'event') resolveEvent(season, profile, season.cur.event.choices[0].id);
@@ -976,7 +1052,7 @@ export function seasonReview(season) {
   const avg = s.ratings.length ? s.ratings.reduce((a, b) => a + b, 0) / s.ratings.length : null;
   const tAvg = s.trainingScores.length ? s.trainingScores.reduce((a, b) => a + b, 0) / s.trainingScores.length : null;
   const delta = me.ovr - me.startOvr;
-  const gains = Object.entries(me.gains).filter(([, v]) => v > 0);
+  const gains = Object.entries(me.store.skills).map(([k, v]) => [k, v - (me.startSkills?.[k] ?? v)]).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
   let verdict;
   if (s.starts >= 6) verdict = 'Vous vous êtes imposé dans le onze. Le staff compte sur vous pour la suite.';
   else if (s.starts >= 3) verdict = 'Vous avez gagné du temps de jeu. La place reste à conquérir chaque semaine.';
@@ -1001,6 +1077,7 @@ export function hydrate(season, profile) {
   season.position = profile.position;
   season.family = familyOfPosition(profile.position);
   season.isGK = season.family === 'GK';
+  season.pp = { family: season.family, talent: profile.talent ?? 1, firstName: profile.firstName, lastName: profile.lastName, age: profile.age ?? 16 };
   season.slot = profileSlot(profile);
   season.potentialHigh = profile.potential?.high ?? (profile.overall ?? 60) + 18;
   return season;

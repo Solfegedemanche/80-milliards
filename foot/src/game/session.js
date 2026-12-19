@@ -14,6 +14,8 @@ import { familyOf, sideWord } from '../roles/roles.js';
 import { rivalOf, roleBriefing } from '../roles/briefing.js';
 import { createCommentary } from '../commentary/fr.js';
 import { requestBall, trackCallOutcomes } from '../control/call.js';
+import { completeAttrs } from '../engine/attrs.js';
+import { XpLedger } from '../rating/xp-ledger.js';
 
 export const HUMAN_CLUB = 'mirevent';
 export const HUMAN_SLOT = 'LB';
@@ -39,7 +41,7 @@ export function createSession({ opponent = 'sablecourt', seed = 1, halfLength = 
   const controller = new HumanController();
   let home = homeClub || getClub(HUMAN_CLUB);
   const away = awayClub || getClub(opponent);
-  if (player) home = { ...home, overrides: { ...(home.overrides || {}), [slot]: { name: player.name, number: player.number, attrs: { ...player.attrs } } } };
+  if (player) home = { ...home, overrides: { ...(home.overrides || {}), [slot]: { name: player.name, number: player.number, attrs: { ...player.attrs }, foot: player.foot } } };
   const match = new Match({ home, away, seed, halfLength, controllers: { [`${slot}:H`]: controller } });
   const human = match.teams[0].players.find((p) => p.slot.id === slot);
   if (!human) throw new Error(`Poste absent du système ${home.formation} : ${slot}`);
@@ -52,7 +54,20 @@ export function createSession({ opponent = 'sablecourt', seed = 1, halfLength = 
   const evaluator = family === 'FB' ? new PlayerEvaluator(match, human, { coach }) : new RoleEvaluator(match, human, { coach });
   trackCallOutcomes(match);
   const commentary = createCommentary(match, { humanId: human.id, onLine });
-  return { match, human, rival, coach, director, evaluator, commentary, controller, family };
+  const ledger = new XpLedger(match, human);
+  return { match, human, rival, coach, director, evaluator, commentary, controller, family, ledger };
+}
+
+/**
+ * Consigne de mentalité donnée par l'entraîneur (carrière) : le joueur la reçoit
+ * ET l'évaluation la prend pour référence. V1.2 : auparavant seule la mentalité
+ * du joueur changeait, et la suivre était compté comme un écart à la consigne.
+ */
+export function applyCoachMentality(session, mentality) {
+  if (!mentality) return session;
+  session.coach.mentality = mentality;
+  session.human.mentality = mentality;
+  return session;
 }
 
 /** Demande de ballon du joueur incarné : appel dans le couloir pendant ~3,5 s. */
@@ -81,11 +96,12 @@ export function enterAtHalftime(session, player) {
   if (match.finished) return session;
   const h = session.human;
   const before = { ...match.stats.player.get(h.id) };
-  h.name = player.name; h.number = player.number; h.attrs = { ...player.attrs };
+  h.name = player.name; h.number = player.number; h.attrs = completeAttrs(player.attrs); if (player.foot) h.foot = player.foot;
   h.stamina = 1; h.yellow = 0;
   match.startSecondHalf();
   const Ev = session.family === 'FB' ? PlayerEvaluator : RoleEvaluator;
   session.evaluator = new Ev(match, h, { coach: session.coach });
+  session.ledger?.reset(); // l'expérience ne compte qu'à partir de l'entrée en jeu
   session.subOn = { minute: 46, statsBefore: before };
   return session;
 }

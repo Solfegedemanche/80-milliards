@@ -24,10 +24,10 @@ const RUN_INTENTS = new Set(['overlap', 'underlap', 'giveandgo', 'boxrun', 'runB
 
 export function takeOnProb(c, d, now) {
   const jockey = d.intent?.kind === 'jockey' || d.assignment?.type === 'contain';
-  let p = 0.36 + (c.attrs.dribbling - (d.attrs.tackling * 0.6 + d.attrs.marking * 0.4)) * 0.0065 + (c.attrs.accel - d.attrs.accel) * 0.002;
+  let p = 0.36 + (c.attrs.dribbling - (d.attrs.tackling * 0.6 + d.attrs.marking * 0.4)) * 0.0065 + (c.attrs.accel - d.attrs.accel) * 0.002
+    + (c.attrs.agility - d.attrs.agility) * 0.0025;
   if (jockey) p -= 0.1;
   if (d.intent?.kind === 'shepherd') p -= 0.05;
-  if (d.stunUntil > now) p += 0.25;
   return clamp(p, 0.1, 0.75);
 }
 
@@ -118,7 +118,8 @@ export function listOptions(match, p, { restart = null } = {}) {
           const tb = rollTimeTo(v0, dd);
           const tr = timeToReach(r, pt, 0.05);
           const timing = sigmoid((tb + 0.5 - tr) * 2.5);
-          let pOk = groundPassSuccess(pos, pt, v0, opp, null) * timing * (0.92 + (p.attrs.vision - 70) * 0.003);
+          // Vision : voir l'appel ; créativité (V1.2) : masquer la passe, trouver l'angle.
+          let pOk = groundPassSuccess(pos, pt, v0, opp, null) * timing * (0.92 + (p.attrs.vision - 70) * 0.003 + (p.attrs.creativity - 60) * 0.0025);
           // Une seule défense : le receveur doit gagner la course contre le défenseur le plus proche du point.
           let tOpp = Infinity;
           for (const o of opp) tOpp = Math.min(tOpp, timeToReach(o, pt, 0.25));
@@ -204,7 +205,7 @@ export function listOptions(match, p, { restart = null } = {}) {
       const od = dist(o.pos, pos);
       const toO = norm({ x: o.pos.x - pos.x, y: o.pos.y - pos.y });
       const wdir = norm({ x: pt.x - pos.x, y: pt.y - pos.y });
-      if (od < 3.2 && toO.x * wdir.x + toO.y * wdir.y > 0.45 && od < blockD) { blockD = od; blocker = o; }
+      if (od < 3.2 && toO.x * wdir.x + toO.y * wdir.y > 0.45 && od < blockD && !(o.stunUntil > now) && !(o.beatenBy === p && now - (o.beatenAt ?? -9) < 2.5)) { blockD = od; blocker = o; }
     }
     if (blocker) {
       const pt2 = toWorld(dir, { x: clamp(u + n.x * 9, 1, PITCH.L - 1), y: clamp(v + n.y * 9, 1, PITCH.W - 1) });

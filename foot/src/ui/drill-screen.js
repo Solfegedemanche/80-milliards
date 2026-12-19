@@ -1,4 +1,11 @@
-// Écran d'exercice (V1.1) : détection et entraînements au centre.
+// Écran d'exercice (V1.1, refondu en V1.2) : détection et entraînements.
+//
+// V1.2 : cadre du terrain fixe pendant tout l'exercice (le panneau ne le
+// redimensionne plus : aucune déformation), orientation verrouillée à
+// l'ouverture, partenaires / adversaires / joueur / ballon distingués,
+// étiquettes sans chevauchement, lignes de passe, options lettrées et
+// colorées (toucher = aperçu, « Valider » = choix), « Revoir » toujours
+// disponible au moment du choix, explication visuelle après le choix.
 //
 // Lisibilité : zoom sur la zone utile, sens du jeu, ballon souligné et sa
 // trajectoire, joueurs concernés nommés, zones des options numérotées,
@@ -8,13 +15,15 @@
 import { DT } from '../core/constants.js';
 import { PitchRenderer } from './renderer.js';
 import { DrillRun, TEMPLATES } from '../career/drills.js';
+import { listOptions } from '../engine/ai/onball.js';
 
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 30)));
 const short = (p) => (p?.name ? p.name.split(' ').slice(-1)[0] : '?');
-export const COLORS = ['#ffe27a', '#7cf0c5', '#ff9b6b', '#9bb8ff', '#f0a6ff'];
+export const COLORS = ['#ffd23f', '#3ec7ff', '#ff6fb1', '#b48cff', '#7cf0c5'];
+export const LETTERS = ['A', 'B', 'C', 'D', 'E'];
 
 /** Barème expliqué par type de juge. */
 const SCALE = {
@@ -41,25 +50,31 @@ function dirText(r) { return r.portrait ? '↑ Votre attaque' : 'Votre attaque �
 export function openDrill(o) {
   stopDrill();
   const tpl = TEMPLATES[o.templateId];
-  const probe = new DrillRun({ templateId: o.templateId, profile: o.profile, seed: o.seed });
+  const variant = o.variant || 0;
+  const probe = new DrillRun({ templateId: o.templateId, profile: o.profile, seed: o.seed, variant });
   while (probe.state === 'build') probe.step();
   const tDec = probe.state === 'decision' ? probe.match.time : null;
   const actorIds = new Set((probe.pending?.actors || []).map((q) => (typeof q === 'object' ? q.id : q)));
-  const run = new DrillRun({ templateId: o.templateId, profile: o.profile, seed: o.seed });
+  const run = new DrillRun({ templateId: o.templateId, profile: o.profile, seed: o.seed, variant });
   const root = $('#drill');
   root.innerHTML = `
     <header class="drill-top"><button class="icon-btn" id="dQuit" aria-label="Quitter">‹</button>
-      <div><span class="kicker">${esc(o.kicker || '')}</span><b>${esc(tpl.title)}</b></div></header>
-    <div class="drill-pitch"><canvas id="drillCanvas" aria-label="Terrain"></canvas>
-      <div class="drill-badge" id="dBadge"></div></div>
-    <div class="drill-bar"><span class="drill-dir" id="dDir"></span><button class="chipbtn" id="dReplay" disabled>⟲ Revoir</button><button class="chipbtn" id="dSkip">⏩ Accélérer</button>
-      <div class="drill-legend"><span><i class="lg-ball"></i>Ballon</span><span><i class="lg-traj"></i>Trajectoire</span><span><i class="lg-zone"></i>Choix</span></div></div>
-    <div class="drill-panel" id="dPanel"><p class="brief">${esc(tpl.brief)}</p><p class="fine">Les joueurs concernés sont nommés ; le jeu ralentit avant votre décision.</p></div>`;
+      <div class="dt-t"><span class="kicker">${esc(o.kicker || '')}</span><b>${esc(tpl.title)}</b></div>
+      <span class="drill-dir" id="dDir"></span></header>
+    <div class="drill-pitch" id="dPitch"><canvas id="drillCanvas" aria-label="Terrain"></canvas>
+      <div class="drill-badge" id="dBadge"></div>
+      <div class="drill-legend"><span><i class="lg-me"></i>Vous</span><span><i class="lg-mate"></i>Partenaires</span><span><i class="lg-opp"></i>Adversaires</span><span><i class="lg-ball"></i>Ballon</span><span><i class="lg-lane"></i>Lignes de passe</span></div>
+      <div class="drill-tools"><button class="chipbtn" id="dReplay" disabled>⟲ Revoir</button><button class="chipbtn" id="dSkip">⏩ Accélérer</button></div></div>
+    <div class="drill-panel" id="dPanel"><p class="brief">${esc(tpl.brief)}</p><p class="fine">Le jeu ralentit avant votre décision.</p></div>`;
   // L'écran doit être visible avant de dimensionner le canevas.
   $$('.screen').forEach((sc) => sc.classList.toggle('active', sc.id === 'drill'));
   document.body.dataset.screen = 'drill';
   const renderer = new PitchRenderer($('#drillCanvas'), { viewTeam: 0, highlightId: run.human.id });
-  renderer.overlay = { showLines: o.kind === 'tactic', arrows: [], rings: [], zones: [], paths: [], tags: [] };
+  // Orientation fixée pour tout l'exercice : celle du cadre à l'ouverture.
+  const box = $('#dPitch').getBoundingClientRect();
+  renderer.lockPortrait = box.height > box.width * 1.05;
+  renderer.teamMarks = true;
+  renderer.overlay = { showLines: o.kind === 'tactic', arrows: [], rings: [], zones: [], paths: [], tags: [], lanes: [], markers: [] };
   // Cadrage : zone des acteurs, plus le point de décision connu par la sonde.
   const dir = run.match.teams[0].dir;
   const U = (x) => (dir > 0 ? x : 105 - x), V = (y) => (dir > 0 ? y : 68 - y);
@@ -73,18 +88,36 @@ export function openDrill(o) {
   if (v1 - v0 < 30) { const c = (v0 + v1) / 2; v0 = c - 15; v1 = c + 15; }
   renderer.setWindow(u0, u1, v0, v1);
   const players = run.match.teams.flatMap((t) => t.players);
-  D = { o, run, renderer, players, actorIds, acc: 0, last: performance.now(), tDec, frames: [], replay: null, skip: false, shown: false, resultShown: false, clockAtDec: null };
+  D = { o, run, renderer, players, actorIds, acc: 0, last: performance.now(), tDec, frames: [], replay: null, skip: false, shown: false, resultShown: false, clockAtDec: null, preview: null };
   record();
   $('#dQuit').addEventListener('click', () => { const q = o.onQuit; stopDrill(); q && q(); });
   $('#dReplay').addEventListener('click', toggleReplay);
   $('#dSkip').addEventListener('click', () => { if (D) D.skip = true; });
   window.addEventListener('resize', onResize);
+  window.addEventListener('keydown', onKey);
+  // Le cadre du terrain peut changer (barre d'adresse, rotation) : le canevas suit, sans déformation.
+  if (typeof ResizeObserver !== 'undefined') { D.ro = new ResizeObserver(() => onResize()); D.ro.observe($('#dPitch')); }
   D.raf = requestAnimationFrame(loop);
   window.__drill = D;
 }
 
 function onResize() { if (D) D.renderer.resize(); }
-export function stopDrill() { if (D) cancelAnimationFrame(D.raf); window.removeEventListener('resize', onResize); D = null; }
+export function stopDrill() {
+  if (D) { cancelAnimationFrame(D.raf); D.ro?.disconnect(); }
+  window.removeEventListener('resize', onResize);
+  window.removeEventListener('keydown', onKey);
+  D = null;
+}
+
+function onKey(e) {
+  if (!D || D.run.state !== 'decision') return;
+  const sit = D.run.pending;
+  const k = e.key.toUpperCase();
+  const i = /^[1-5]$/.test(k) ? +k - 1 : LETTERS.indexOf(k);
+  if (i >= 0 && sit.options[i]) { previewOption(sit.options[i].id); e.preventDefault(); }
+  else if ((e.key === 'Enter' || e.key === ' ') && D.preview) { choose(D.preview); e.preventDefault(); }
+  else if (k === 'R') toggleReplay();
+}
 
 // ------------------------------------------------------------ enregistrement et revoir
 function record() {
@@ -112,7 +145,7 @@ function frameView(i, k = 0) {
 }
 
 function toggleReplay() {
-  if (!D || D.frames.length < 10) return;
+  if (!D || D.frames.length < 6) return;
   if (D.replay) { D.replay = null; $('#dReplay').textContent = '⟲ Revoir'; return; }
   // Avant la décision : les 5 dernières secondes ; après : toute l'action autour de la décision.
   const n = D.frames.length;
@@ -165,7 +198,8 @@ function loop(now) {
   }
   $('#dBadge').textContent = badge;
   $('#dDir').textContent = dirText(D.renderer);
-  $('#dReplay').disabled = D.frames.length < 20 || run.state === 'build';
+  // « Revoir » : toujours possible au moment du choix et après le verdict.
+  $('#dReplay').disabled = D.frames.length < 6 || run.state === 'build' || run.state === 'after';
   $('#dSkip').style.visibility = !D.replay && (run.state === 'build' || run.state === 'after') ? 'visible' : 'hidden';
   overlays(view, alpha);
   D.renderer.draw(view, alpha);
@@ -176,17 +210,17 @@ function overlays(view, alpha) {
   const ov = D.renderer.overlay, run = D.run, m = run.match;
   const b = view.ball;
   const bx = b.prev.x + (b.x - b.prev.x) * alpha, by = b.prev.y + (b.y - b.prev.y) * alpha;
-  const pulse = 1.6 + 0.5 * Math.sin(performance.now() / 180);
+  const pulse = 1.4 + 0.4 * Math.sin(performance.now() / 180);
   ov.rings = [{ at: { x: bx, y: by }, color: '#ffe27a', radius: pulse }];
   // Trajectoire : traînée récente du ballon + trajectoire prévue s'il est en l'air.
   const paths = [];
   const endI = D.replay ? Math.floor(D.replay.pos) : D.frames.length - 1;
   const trail = [];
   for (let i = Math.max(0, endI - 30); i <= endI; i += 2) trail.push({ x: D.frames[i].ball[0], y: D.frames[i].ball[1] });
-  if (trail.length > 2) paths.push({ pts: trail, color: 'rgba(255,226,122,0.55)', width: 2, dash: true });
+  if (trail.length > 2) paths.push({ pts: trail, color: 'rgba(255,226,122,0.5)', width: 2, dash: true });
   if (!D.replay && m.ball.flight && m.traj?.length) paths.push({ pts: m.traj.filter((_, i) => i % 2 === 0).map((q) => ({ x: q.x, y: q.y })), color: 'rgba(255,255,255,0.75)', width: 2 });
   ov.paths = paths;
-  // Joueurs nommés : acteurs de la situation et porteur du ballon.
+  // Joueurs nommés : uniquement les acteurs de la situation et le porteur (pas de surcharge).
   const tags = [];
   const views = D.replay ? D.view.views : D.players;
   const owner = !D.replay ? m.ball.owner : null;
@@ -197,10 +231,32 @@ function overlays(view, alpha) {
     if (!D.actorIds.has(q.id) && !isOwner) return;
     const pos = { x: v.prev.x + (v.pos.x - v.prev.x) * alpha, y: v.prev.y + (v.pos.y - v.prev.y) * alpha };
     const mate = q.team === run.human.team;
-    tags.push({ at: pos, text: `${short(q)}${isOwner ? ' · ballon' : ''}`, color: mate ? '#bff8e4' : '#ffd0c2' });
+    tags.push({ at: pos, text: `${short(q)}${isOwner ? ' ●' : ''}`, color: mate ? '#bff8e4' : '#ffd0c2', edge: mate ? 'rgba(124,240,197,0.6)' : 'rgba(255,138,92,0.7)' });
   });
   ov.tags = tags;
   if (run.state !== 'decision' && !D.replay) ov.zones = D.afterZones || [];
+  ov.lanes = run.state === 'decision' && !D.replay ? D.lanes || [] : [];
+}
+
+/**
+ * Lignes de passe au moment du choix : depuis le porteur vers ses partenaires
+ * (réussite estimée par le moteur : vert sûr, jaune risqué, rouge très
+ * risqué). Si l'adversaire a le ballon, ses lignes dangereuses en tirets.
+ */
+function computeLanes() {
+  const m = D.run.match, c = m.ball.owner;
+  if (!c) return [];
+  const me = D.run.human;
+  const seen = new Map();
+  let opts = [];
+  try { opts = listOptions(m, c, {}); } catch { return []; }
+  for (const o of opts) {
+    if (o.type !== 'pass' || !o.target) continue;
+    const prev = seen.get(o.target.id);
+    if (!prev || o.pSuccess > prev.p) seen.set(o.target.id, { from: { ...c.pos }, to: { ...o.target.pos }, p: o.pSuccess });
+  }
+  const ours = c.team === me.team;
+  return [...seen.values()].map((l) => (ours ? { ...l, width: 2, alpha: 0.55 } : { ...l, color: '255,122,107', dash: true, width: 1.6, alpha: l.p > 0.5 ? 0.6 : 0.3 }));
 }
 
 // ------------------------------------------------------------ décision
@@ -208,29 +264,51 @@ function showOptions() {
   const sit = D.run.pending;
   for (const a of sit.actors || []) D.actorIds.add(typeof a === 'object' ? a.id : a);
   const tactic = D.o.kind === 'tactic';
+  D.lanes = computeLanes();
   $('#dPanel').innerHTML = `<div class="d-sit"><span class="kicker">${esc(sit.title)}</span><p>${esc(sit.text || '')}</p></div>
-    <div class="options">${sit.options.map((op, i) => `<button class="opt" data-id="${op.id}"><span class="n" style="color:${COLORS[i % COLORS.length]}">${i + 1}</span>
-      <span><b>${esc(op.label)}</b><small>${esc(op.desc || '')}</small></span></button>`).join('')}</div>
-    <p class="fine">${tactic ? 'Les zones numérotées montrent où mène chaque choix. Chaque option sera rejouée pour comparer.' : 'Le geste est résolu par vos attributs et la physique du ballon.'} « Revoir » rejoue les secondes précédentes.</p>`;
+    <div class="options opt12">${sit.options.map((op, i) => `<button class="opt" data-id="${op.id}" style="--oc:${COLORS[i % COLORS.length]}"><span class="n">${LETTERS[i]}</span>
+      <span><b>${esc(op.label)}</b></span></button>`).join('')}</div>
+    <div class="opt-detail" id="dDetail"><p class="fine">Touchez une option pour la voir sur le terrain, puis validez.</p></div>
+    <p class="fine">${tactic ? 'Chaque option sera ensuite rejouée pour comparer.' : 'Le geste est résolu par vos attributs et la physique du ballon.'}</p>`;
   const arrows = [], zones = [];
   sit.options.forEach((op, i) => {
     const col = COLORS[i % COLORS.length];
     for (const a of op.preview?.arrows || []) {
-      arrows.push({ ...a, color: col, label: String(i + 1), width: 2.5 });
-      zones.push({ at: a.to, radius: 2.4, color: col, fill: `${col}22`, label: '' });
+      arrows.push({ ...a, color: col, label: LETTERS[i], width: 2.5, opt: op.id });
+      zones.push({ at: a.to, radius: 2.2, color: col, fill: `${col}22`, label: '', opt: op.id });
     }
   });
   if (sit.focus?.pos) zones.push({ at: sit.focus.pos, radius: 3, color: '#ff6b6b', fill: 'rgba(255,107,107,0.12)', label: '!' });
+  D.optArrows = arrows; D.optZones = zones;
   D.renderer.overlay.arrows = arrows;
   D.renderer.overlay.zones = zones;
-  const hover = (id) => {
-    D.renderer.overlay.arrows = arrows.map((a) => ({ ...a, alpha: !id || a.label === String(sit.options.findIndex((x) => x.id === id) + 1) ? 1 : 0.25 }));
-  };
   $$('#dPanel .opt').forEach((btn) => {
-    btn.addEventListener('mouseenter', () => hover(btn.dataset.id));
-    btn.addEventListener('focus', () => hover(btn.dataset.id));
-    btn.addEventListener('click', () => choose(btn.dataset.id));
+    btn.addEventListener('mouseenter', () => { if (!D.preview) highlight(btn.dataset.id); });
+    btn.addEventListener('mouseleave', () => { if (!D.preview) highlight(null); });
+    btn.addEventListener('click', () => (D.preview === btn.dataset.id ? choose(btn.dataset.id) : previewOption(btn.dataset.id)));
   });
+}
+
+/** Met une option en avant sur le terrain (les autres s'estompent). */
+function highlight(id) {
+  D.renderer.overlay.arrows = D.optArrows.map((a) => ({ ...a, alpha: !id || a.opt === id ? 1 : 0.18, width: a.opt === id ? 3.5 : 2.2, label: !id || a.opt === id ? a.label : '' }));
+  D.renderer.overlay.zones = D.optZones.map((z) => ({ ...z, fill: !id || z.opt === id || !z.opt ? z.fill : 'rgba(0,0,0,0)' }));
+}
+
+/** Aperçu d'une option, sans la valider : flèche en avant, détail, bouton « Valider ». */
+function previewOption(id) {
+  const sit = D.run.pending;
+  const i = sit.options.findIndex((x) => x.id === id);
+  const op = sit.options[i];
+  if (!op) return;
+  D.preview = id;
+  highlight(id);
+  $$('#dPanel .opt').forEach((b) => b.classList.toggle('sel', b.dataset.id === id));
+  const risk = op.risk != null ? Math.round(op.risk * 100) : null;
+  $('#dDetail').innerHTML = `<div class="od" style="--oc:${COLORS[i % COLORS.length]}"><span class="n">${LETTERS[i]}</span><div><b>${esc(op.label)}</b><small>${esc(op.desc || '')}</small>
+    ${risk != null ? `<span class="risk"><i style="width:${Math.max(4, Math.min(100, risk))}%"></i></span><small>Risque estimé ${risk} %</small>` : ''}</div></div>
+    <button class="primary big" id="dGo">Valider ${LETTERS[i]}</button>`;
+  $('#dGo').addEventListener('click', () => choose(id));
 }
 
 function choose(id) {
@@ -240,18 +318,23 @@ function choose(id) {
   const op = sit.options.find((x) => x.id === id);
   const i = sit.options.indexOf(op);
   const col = COLORS[i % COLORS.length];
-  D.renderer.overlay.arrows = (op.preview?.arrows || []).map((a) => ({ ...a, color: col, width: 3 }));
-  D.afterZones = (op.preview?.arrows || []).map((a) => ({ at: a.to, radius: 2.4, color: col, fill: `${col}22` }));
+  D.renderer.overlay.arrows = (op.preview?.arrows || []).map((a) => ({ ...a, color: col, width: 3.5, label: LETTERS[i] }));
+  D.afterZones = (op.preview?.arrows || []).map((a) => ({ at: a.to, radius: 2.2, color: col, fill: `${col}22` }));
   D.choiceId = op.id;
+  D.choiceIdx = i;
   D.choiceLabel = op.label;
+  D.choiceArrows = op.preview?.arrows || [];
+  D.optionArrows = Object.fromEntries(sit.options.map((x, j) => [x.id, { arrows: x.preview?.arrows || [], i: j }]));
   D.clockAtDec = D.run.match.clock();
+  D.decFrame = D.frames.length - 1;
+  D.lanes = [];
   D.run.choose(op.id);
-  $('#dPanel').innerHTML = `<div class="d-sit"><span class="kicker">Votre choix</span><p><b>${esc(op.label)}</b></p><p class="fine">Exécution au ralenti, puis accélération jusqu’au verdict.</p></div>`;
+  $('#dPanel').innerHTML = `<div class="d-sit"><span class="kicker">Votre choix</span><p><span class="n-pill" style="--oc:${col}">${LETTERS[i]}</span> <b>${esc(op.label)}</b></p><p class="fine">Exécution au ralenti, puis accélération jusqu’au verdict.</p></div>`;
 }
 
 // ------------------------------------------------------------ résultat
 /** Chronologie des conséquences après la décision (événements du moteur). */
-export function consequences(run, clockAtDec) {
+export function consequences(run, clockAtDec, frames = null) {
   const m = run.match, me = run.human, mine = (q) => q?.team === me.team;
   const sec = (t) => `+${(Math.max(0, t - clockAtDec) * m.halfLength / 45).toFixed(1).replace('.', ',')} s`;
   const out = [];
@@ -275,7 +358,16 @@ export function consequences(run, clockAtDec) {
       case 'out': txt = 'Ballon sorti'; break;
       default: break;
     }
-    if (txt) out.push({ t: sec(e.t), txt, good });
+    if (txt) {
+      // Position du ballon au moment de l'événement (repère visuel numéroté).
+      let at = null;
+      if (frames?.length) {
+        let best = frames[0];
+        for (const f of frames) if (Math.abs(f.t - e.t) < Math.abs(best.t - e.t)) best = f;
+        at = { x: best.ball[0], y: best.ball[1] };
+      }
+      out.push({ t: sec(e.t), txt, good, at });
+    }
     if (out.length >= 7) break;
   }
   return out;
@@ -284,7 +376,7 @@ export function consequences(run, clockAtDec) {
 async function showResult() {
   const d = D, run = d.run;
   const res = run.result;
-  const evs = consequences(run, d.clockAtDec ?? run.match.clock());
+  const evs = consequences(run, d.clockAtDec ?? run.match.clock(), d.frames);
   $('#dPanel').innerHTML = `<div class="result"><div class="res-score">…</div><div><span class="kicker">Ce qui s’est passé</span><p>${esc(res.text)}</p></div></div>`;
   await nextFrame();
   const ev = await d.o.evaluate(run, d.choiceId ?? run.choice?.id);
@@ -293,9 +385,20 @@ async function showResult() {
   const judge = TEMPLATES[d.o.templateId].judge;
   const cf = ev.cf;
   const bestId = cf ? [...cf.options].sort((a, b) => b.mean - a.mean)[0].id : null;
+  // Explication visuelle : votre choix (couleur de l'option), la meilleure
+  // option si elle diffère (vert, tirets), les conséquences numérotées.
+  const ov = d.renderer.overlay;
+  const mineCol = COLORS[(d.choiceIdx ?? 0) % COLORS.length];
+  const arrows = (d.choiceArrows || []).map((a) => ({ ...a, color: mineCol, width: 3.5, label: LETTERS[d.choiceIdx ?? 0] }));
+  if (bestId && bestId !== (ev.choice ?? d.choiceId) && d.optionArrows?.[bestId]) {
+    for (const a of d.optionArrows[bestId].arrows) arrows.push({ ...a, color: '#6ee7a0', dash: true, width: 3, label: `${LETTERS[d.optionArrows[bestId].i]} ✓` });
+  }
+  ov.arrows = arrows;
+  ov.markers = evs.filter((x) => x.at).slice(0, 5).map((x, k) => ({ at: x.at, label: String(k + 1), color: x.good === true ? '#6ee7a0' : x.good === false ? '#ff7a6b' : '#ffe27a' }));
+  d.afterZones = [];
   $('#dPanel').innerHTML = `<div class="result"><div class="res-score ${score >= 0.6 ? 'ok' : score < 0.4 ? 'ko' : ''}">${Math.round(score * 100)}</div>
       <div><span class="kicker">${d.o.kind === 'tactic' ? 'Lecture du jeu' : 'Résultat'} · ${band(d.o.kind === 'tactic' ? (res.score ?? 0.4) : score)}</span><p>${esc(res.text)}</p></div></div>
-    ${evs.length ? `<span class="lbl-s">Conséquences de votre choix${d.choiceLabel ? ` (« ${esc(d.choiceLabel)} »)` : ''}</span><ol class="conseq">${evs.map((x) => `<li class="${x.good === true ? 'ok' : x.good === false ? 'ko' : ''}"><em>${x.t}</em>${esc(x.txt)}</li>`).join('')}</ol>` : ''}
+    ${evs.length ? `<span class="lbl-s">Conséquences de votre choix${d.choiceLabel ? ` (« ${esc(d.choiceLabel)} »)` : ''}</span><ol class="conseq">${evs.map((x, k) => `<li class="${x.good === true ? 'ok' : x.good === false ? 'ko' : ''}">${x.at && k < 5 ? `<span class="mk">${k + 1}</span>` : ''}<em>${x.t}</em>${esc(x.txt)}</li>`).join('')}</ol>` : ''}
     <details class="why"><summary>Comment cette note est calculée</summary><p>${esc(SCALE[judge] || '')}</p>
       ${d.o.kind === 'tactic' ? '<p>En lecture du jeu, la note compare votre choix aux autres options, rejouées sur plusieurs suites aléatoires : 100 = meilleure option, 25 = pire option. Si toutes se valent, tout choix vaut 80.</p>' : ''}</details>
     ${cf ? `<div class="cf"><span class="lbl-s">Même situation, autres choix (moyenne de plusieurs suites)</span>

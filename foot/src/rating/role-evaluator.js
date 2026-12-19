@@ -23,7 +23,7 @@ import { pressureAt } from '../engine/analysis.js';
 import { shapeTarget } from '../engine/tactics.js';
 import { familyOf } from '../roles/roles.js';
 import { rivalOf } from '../roles/briefing.js';
-import { ROLE_NORMS } from './norms.js';
+import { ROLE_NORMS, RATIO_NORMS } from './norms.js';
 
 const short = (p) => p.name.split(' ').slice(-1)[0];
 
@@ -57,7 +57,9 @@ export class RoleEvaluator {
     this.playTime = 0;
     this.acc = { placement: [0, 0], mouvement: [0, 0], posture: [0, 0], fit: [0, 0] };
     this.pts = { decisive: 0 };
-    for (const [k, , kind] of this.axes) if (kind === 'pts') this.pts[k] = 0;
+    this.evid = {};   // V1.2 : nombre d'occasions réelles de contribuer, par axe
+    this.lastNeg = {}; // V1.2 : une même séquence n'est pénalisée qu'une fois
+    for (const [k, , kind] of this.axes) if (kind === 'pts') { this.pts[k] = 0; this.evid[k] = 0; }
     this.role = blankRole();
     this.highlights = [];
     this.recentFaults = [];
@@ -137,6 +139,9 @@ export class RoleEvaluator {
     const has = (k) => k in this.pts;
     const N = (k, d, txt, opts) => { if (has(k)) this.note(k, d, txt, e, opts); };
     const recupAxis = fam === 'CB' ? 'duels' : fam === 'W' ? 'repli' : fam === 'ST' || fam === 'AM' ? 'pressing' : 'recup';
+    // V1.2 : la conséquence d'un duel perdu dépend de la zone (près de notre but : grave ;
+    // en pressing haut : bien moins coûteux).
+    const zw = (q) => { const u = q ? uOf(dir, q.pos.x) : pu; return u < 30 ? 1.15 : u < 55 ? 0.8 : 0.45; };
     switch (e.type) {
       // ---------------- gardien
       case 'shot':
@@ -173,6 +178,7 @@ export class RoleEvaluator {
           if (e.scorer === p && !e.ownGoal) this.note('decisive', 1.2, 'But !', e);
           if (e.assist === p) this.note('decisive', 0.8, 'Passe décisive', e);
         } else {
+          this.concededOnPitch = (this.concededOnPitch || 0) + 1;
           if (fam === 'GK') { R.conceded++; N('arrets', -0.35, null); }
           if (e.ownGoal && e.scorer === p) this.note('decisive', -1, 'But contre son camp', e);
           const recent = this.recentFaults.filter((f) => m.time - f.time < 10);
@@ -185,8 +191,8 @@ export class RoleEvaluator {
       case 'tackle':
         if (me) {
           if (e.won) N(recupAxis, 0.35, 'Tacle réussi');
-          else if (e.foul) { N(recupAxis, -0.3, null, { auto: intentAuto }); this.fault('tacle fautif'); }
-          else { N(recupAxis, -0.25, 'Tacle manqué', { auto: intentAuto }); this.fault('tacle manqué'); }
+          else if (e.foul) { N(recupAxis, -0.3 * zw(e.carrier), null, { auto: intentAuto }); this.fault('tacle fautif'); }
+          else { N(recupAxis, -0.25 * zw(e.carrier), 'Tacle manqué', { auto: intentAuto }); this.fault('tacle manqué'); }
           if (e.won && uOf(dir, e.carrier.pos.x) > 60) R.recoveriesHigh++;
         } else if (e.carrier === p && e.won) {
           const k = fam === 'ST' ? 'appui' : fam === 'W' ? 'percussion' : fam === 'GK' || fam === 'CB' ? 'relance' : fam === 'AM' ? 'creation' : 'distribution';
@@ -204,7 +210,7 @@ export class RoleEvaluator {
       case 'block': if (me) N(fam === 'CB' ? 'lecture' : recupAxis, 0.4, 'Tir contré'); break;
       case 'dribble':
         if (e.defender === p) {
-          if (e.success) { N(recupAxis, -0.4, `Éliminé par ${short(e.player)}`, { auto: intentAuto }); this.fault('éliminé en duel'); }
+          if (e.success) { N(recupAxis, -0.4 * zw(e.player), `Éliminé par ${short(e.player)}`, { auto: intentAuto }); this.fault('éliminé en duel'); }
           else N(recupAxis, 0.3, 'Duel gagné');
         } else if (me) {
           N('percussion', e.success ? 0.25 : -0.12, e.success ? 'Dribble réussi' : 'Dribble raté', { auto: ballAuto });
@@ -270,8 +276,21 @@ export class RoleEvaluator {
 
   note(kind, delta, text, e, { auto = false, offBall = false } = {}) {
     if (!(kind in this.pts)) return;
+    // V1.2 : une même faute nommée, dans la même séquence (5 s), n'est comptée qu'une fois.
+    if (delta < 0 && text) {
+      const last = this.lastNeg[text];
+      if (last != null && this.match.time - last < 5) return;
+      this.lastNeg[text] = this.match.time;
+    }
+    // Petits gains répétés dans la même séquence (récupération, repli) : comptés une fois.
+    if (delta > 0 && delta <= 0.2 && text) {
+      const lp = (this.lastPos ||= {});
+      if (lp[text] != null && this.match.time - lp[text] < 3) return;
+      lp[text] = this.match.time;
+    }
     if (delta < 0 && auto) delta *= 0.5;
     this.pts[kind] += delta;
+    if (kind in this.evid) this.evid[kind] += Math.abs(delta) >= 0.05 ? 1 : 0.25;
     if (text) {
       const h = { t: e?.t ?? this.match.clock(), delta: Math.round(delta * 100) / 100, text: auto && delta < 0 ? `${text} (instinct)` : text, kind, offBall };
       this.highlights.push(h);
@@ -293,7 +312,26 @@ export class RoleEvaluator {
     // Gardien : buts évités au regard des xG cadrés subis.
     if (this.family === 'GK' && kind === 'arrets') raw += (this.role.xgFaced - this.role.conceded) * 0.8;
     const z = (raw - n.mean * f) / (n.sd * Math.sqrt(f));
-    return clamp(6 + 3.6 * Math.tanh(z * 0.55), 1, 10);
+    const s = clamp(6 + 3.6 * Math.tanh(z * 0.55), 1, 10);
+    // V1.2 : peu sollicité ≠ mauvais. La note d'un axe ne s'écarte de 6 qu'à
+    // proportion des occasions réelles de contribuer (actions notées).
+    let ev = this.evid[kind] || 0;
+    if (this.family === 'GK' && kind === 'arrets') ev += this.role.onTargetFaced + this.role.conceded;
+    return 6 + (s - 6) * (ev / (ev + 1.5));
+  }
+
+  /**
+   * V1.2 : ratio échantillonné (placement, mouvement) rapporté à sa norme
+   * mesurée dans les mêmes conditions de jeu (tools/calibrate-v12.mjs).
+   */
+  scaleRatio(k) {
+    const n = RATIO_NORMS[this.family]?.[k];
+    const [, w] = this.acc[k] || [0, 0];
+    if (!n || w < 4) return n ? 6 : clamp(10 * this.ratio(k, 0.72) - 1.6, 1, 10);
+    // Écart-type plancher : la dispersion mesurée entre matchs IA est étroite ;
+    // un écart de placement réel doit compter sans faire basculer la note.
+    const z = (this.ratio(k) - n.mean) / Math.max(n.sd, 0.05);
+    return clamp(6 + 3.2 * Math.tanh(z * 0.5), 1, 10);
   }
 
   consignesScore() {
@@ -308,7 +346,7 @@ export class RoleEvaluator {
     for (const [k, , kind] of this.axes) {
       if (kind === 'pts') s[k] = this.scale(k);
       else if (k === 'consignes') s[k] = this.consignesScore();
-      else s[k] = clamp(10 * this.ratio(k, 0.72) - 1.6, 1, 10);
+      else s[k] = this.scaleRatio(k);
     }
     return s;
   }
@@ -320,7 +358,16 @@ export class RoleEvaluator {
     // Le respect des consignes pèse sur tous les postes (sauf s'il est déjà un axe).
     if (!('consignes' in s)) base = base * 0.88 + this.consignesScore() * 0.12;
     const w = clamp(this.playTime / (this.match.halfLength * 0.66), 0.15, 1);
-    return Math.round(clamp(6 + (base - 6) * w + this.pts.decisive, 1, 10) * 10) / 10;
+    return Math.round(clamp(6 + (base - 6) * w + this.pts.decisive + this.cleanSheetBonus(), 1, 10) * 10) / 10;
+  }
+
+  /** V1.2 : défendre sans encaisser compte, même sans action spectaculaire. */
+  cleanSheetBonus() {
+    const B = { GK: 0.45, CB: 0.3, DM: 0.15 }[this.family] || 0;
+    if (!B || this.role.conceded > 0 && this.family === 'GK') return 0;
+    const conceded = this.concededOnPitch ?? 0;
+    if (conceded > 0) return 0;
+    return B * clamp((this.playTime / (this.match.halfLength * 2) - 0.5) * 2, 0, 1);
   }
 
   report() {

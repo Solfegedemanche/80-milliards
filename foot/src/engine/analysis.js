@@ -4,6 +4,7 @@ import { PITCH, PLAYER, POST_LOW, POST_HIGH } from '../core/constants.js';
 import { uOf, vOf, attackGoal, ownGoal } from '../core/frame.js';
 import { dist, segmentDistance, clamp } from '../core/vec.js';
 import { maxSpeed, rollTimeTo, rollSpeedAt } from './physics.js';
+import { strikeSkill } from './attrs.js';
 
 const sigmoid = (x) => 1 / (1 + Math.exp(-x));
 
@@ -68,7 +69,7 @@ export function nearest(p, players, exclude = null) {
  * la pression, les joueurs dans le cône de tir, la position du gardien,
  * la surface de contact (tête) et la qualité du tireur.
  */
-export function shotXg(shooter, pos, dir, opponents, { header = false } = {}) {
+export function shotXg(shooter, pos, dir, opponents, { header = false, volley = false } = {}) {
   const goal = attackGoal(dir);
   const d = dist(pos, goal);
   if (d > 35) return 0.005;
@@ -100,7 +101,10 @@ export function shotXg(shooter, pos, dir, opponents, { header = false } = {}) {
   const press = pressureAt(pos, opponents, 3);
   xg *= 1 - Math.min(0.45, press * 0.32);
   if (header) xg *= 0.55;
-  const skill = header ? shooter.attrs.heading : shooter.attrs.finishing;
+  // V1.2 : tirs lointains au-delà de 16 m, volées à mi-hauteur.
+  const dG = Math.hypot(attackGoal(dir).x - pos.x, attackGoal(dir).y - pos.y);
+  const skill = header ? shooter.attrs.heading : strikeSkill(shooter, 'shot', dG, { volley });
+  if (volley) xg *= 0.7;
   xg *= 0.75 + (skill / 100) * 0.4;
   return clamp(xg, 0.003, 0.8);
 }

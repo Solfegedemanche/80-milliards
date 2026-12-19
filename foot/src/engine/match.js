@@ -284,7 +284,9 @@ export class Match {
           p.controller.think(this, p);
           p.lastThink = this.time;
           const fast = p.assignment?.type === 'press' || p.assignment?.type === 'chase' || p.isGK;
-          p.nextThink = this.time + (fast ? 0.12 : 0.22 + this.rng.next() * 0.12);
+          // Anticipation (V1.2) : un joueur qui lit le jeu réagit plus tôt.
+          const ant = 1.3 - (p.attrs.anticipation ?? 60) / 200;
+          p.nextThink = this.time + (fast ? 0.12 : (0.22 + this.rng.next() * 0.12) * ant);
         }
       }
     }

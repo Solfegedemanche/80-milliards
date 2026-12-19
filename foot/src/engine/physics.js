@@ -142,7 +142,10 @@ export function movePlayer(p, dt) {
   const dvx = d > 0.05 ? (dx / d) * arrive : 0;
   const dvy = d > 0.05 ? (dy / d) * arrive : 0;
   let ax = (dvx - p.vel.x) / dt, ay = (dvy - p.vel.y) / dt;
-  const amax = accelOf(p) * (p.stunUntil > p.now ? 0.4 : 1);
+  let amax = accelOf(p) * (p.stunUntil > p.now ? 0.4 : 1);
+  // Agilité (V1.2) : changements de direction plus ou moins vifs.
+  const v2 = p.vel.x * p.vel.x + p.vel.y * p.vel.y;
+  if (v2 > 4 && (dvx * p.vel.x + dvy * p.vel.y) < 0.5 * Math.sqrt(v2) * Math.hypot(dvx, dvy)) amax *= 0.82 + (p.attrs.agility ?? 60) * 0.003;
   const am = Math.hypot(ax, ay);
   if (am > amax) { ax *= amax / am; ay *= amax / am; }
   p.vel.x += ax * dt;

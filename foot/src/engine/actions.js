@@ -8,6 +8,8 @@ import { uOf, vOf, attackGoal, ownGoal } from '../core/frame.js';
 import { clamp, dist, norm, rotate, segmentDistance } from '../core/vec.js';
 import { pressureAt, shotXg, inOwnBox } from './analysis.js';
 import { isOffsidePosition } from './rules.js';
+import { strikeSkill, onWeakFoot, lapse } from './attrs.js';
+import { rollSpeedFor } from './physics.js';
 
 const g = PHYS.g;
 
@@ -21,14 +23,11 @@ export function kick(match, p, spec) {
   const opp = p.team.opponent.active;
   const press = pressureAt(p.pos, opp, 3.5);
   const kind = spec.kind;
-  const skill = kind === 'shot' ? p.attrs.finishing
-    : kind === 'cross' ? p.attrs.crossing
-    : kind === 'throw' ? 70
-    : kind === 'clear' ? 60
-    : p.attrs.passing;
+  const d = dist(p.pos, spec.to);
+  // V1.2 : passes courtes / longues, tirs lointains, volées, relance du gardien.
+  const skill = strikeSkill(p, kind, d, { sub: spec.subkind, volley: !!spec.volley });
   const s = skill / 100;
   const tech = p.attrs.technique / 100;
-  const d = dist(p.pos, spec.to);
   const composure = p.attrs.composure / 100;
   let angSd = (0.012 + (1 - s) * 0.06) * (1 + press * (1.1 - composure * 0.6)) * (1 + Math.max(0, d - 25) / 40);
   if (kind === 'clear') angSd *= 2.5;
@@ -40,6 +39,13 @@ export function kick(match, p, spec) {
   const kickAng = Math.atan2(spec.to.y - p.pos.y, spec.to.x - p.pos.x);
   const sp = Math.hypot(p.vel.x, p.vel.y);
   if (sp > 3 && Math.abs(Math.atan2(Math.sin(kickAng - runAng), Math.cos(kickAng - runAng))) > 2) angSd *= 1.35;
+  // Pied faible (V1.2) : la frappe du mauvais pied est moins précise, selon l'habilité.
+  const weak = kind !== 'throw' && !spec.header && onWeakFoot(p, kind, kickAng, vOf(p.team.dir, p.pos.y));
+  if (weak) angSd *= 1 + (1 - p.attrs.weakFoot / 100) * 0.55;
+  else angSd *= 0.96; // compense en moyenne (calibrage conservé)
+  // Lucidité (V1.2) : fatigue et fin de match, atténuées par la concentration.
+  angSd *= 1 + lapse(p, match.clock());
+  if (spec.oneTouch) angSd *= 1.12 - (p.attrs.firstTouch / 100) * 0.2;
 
   const ang = kickAng + rng.gauss(0, angSd);
   const spdErr = 1 + rng.gauss(0, 0.025 + (1 - s) * 0.07) * (1 + press * 0.5);
@@ -80,12 +86,12 @@ export function kick(match, p, spec) {
   if (kind === 'shot') {
     const onTarget = projectOnTarget(ball, p.team.dir);
     ball.flight.onTarget = onTarget;
-    match.events.emit({ type: 'shot', t: match.clock(), player: p, xg: spec.xg || 0, onTarget, header: !!spec.header, keyPasser: spec.keyPasser || null, restart: spec.restart || null });
+    match.events.emit({ type: 'shot', t: match.clock(), player: p, xg: spec.xg || 0, onTarget, header: !!spec.header, keyPasser: spec.keyPasser || null, restart: spec.restart || null, dist: d, volley: !!spec.volley, weak, oneTouch: !!spec.oneTouch });
     if (onTarget) match.events.emit({ type: 'shot_on_target', t: match.clock(), player: p });
   } else if (kind === 'clear') {
     match.events.emit({ type: 'clearance', t: match.clock(), player: p });
   } else {
-    match.events.emit({ type: 'pass', t: match.clock(), player: p, kind, intended: spec.intended || null, risk: spec.risk ?? null, restart: spec.restart || null });
+    match.events.emit({ type: 'pass', t: match.clock(), player: p, kind, sub: spec.subkind || kind, intended: spec.intended || null, risk: spec.risk ?? null, restart: spec.restart || null, dist: d, weak, oneTouch: !!spec.oneTouch });
   }
 }
 
@@ -120,15 +126,15 @@ export function chooseShotTarget(match, p, { header = false } = {}) {
 }
 
 /** Prépare puis exécute un tir. */
-export function shoot(match, p, { xg, header = false, power = 1, restart = null, keyPasser = null } = {}) {
+export function shoot(match, p, { xg, header = false, power = 1, restart = null, keyPasser = null, volley = false, oneTouch = false } = {}) {
   const t = chooseShotTarget(match, p, { header });
   const d = Math.hypot(t.x - p.pos.x, t.y - p.pos.y);
   const speed = header ? 14 + p.attrs.heading * 0.08 : clamp((19 + p.attrs.finishing * 0.1) * power, 14, 30);
   const tf = d / speed;
   const z0 = header ? 2.0 : 0.05;
   const vz = Math.max(0, (t.z - z0 + 0.5 * g * tf * tf) / tf);
-  const xgv = xg ?? shotXg(p, p.pos, p.team.dir, p.team.opponent.active, { header });
-  kick(match, p, { kind: 'shot', to: t, v0: speed, vz, xg: xgv, header, restart, keyPasser });
+  const xgv = xg ?? shotXg(p, p.pos, p.team.dir, p.team.opponent.active, { header, volley });
+  kick(match, p, { kind: 'shot', to: t, v0: speed, vz, xg: xgv, header, restart, keyPasser, volley, oneTouch });
   if (header) match.ball.z = 2.0;
 }
 
@@ -167,6 +173,7 @@ export function attemptTackle(match, d, c, mode = 'normal') {
   let pWin = 0.56 + (A('tackling', d) - A('dribbling', c)) * 0.006 + (A('strength', d) - A('strength', c)) * 0.002;
   pWin += front > 0.3 ? 0.07 : front < -0.4 ? -0.12 : 0.03;
   if (c.controlUntil > match.time) pWin += 0.16;     // porteur encore en train de contrôler
+  if (c.shieldUntil > match.time) pWin -= 0.06 + (A('strength', c) - 60) * 0.002; // contrôle protégé (V1.2)
   if (mode === 'lunge') pWin += 0.08;
   if (mode === 'poke') pWin -= 0.1;
   pWin = clamp(pWin, 0.08, 0.86);
@@ -209,15 +216,22 @@ export function attemptTakeOn(match, c, d) {
   const ball = match.ball;
   const jockey = d.intent?.kind === 'jockey' || d.assignment?.type === 'contain';
   const shepherd = d.intent?.kind === 'shepherd';
+  // V1.2 : un défenseur déjà éliminé (encore au sol ou déséquilibré) n'est pas
+  // « éliminé » une seconde fois : le porteur le dépasse sans nouveau duel.
+  // (Audit V1.2 : la même action produisait jusqu'à quatre éliminations en une seconde.)
+  if (d.stunUntil > match.time || (d.beatenBy === c && match.time - (d.beatenAt ?? -9) < 2.5)) {
+    c.takeOnCdUntil = match.time + 0.5;
+    return true;
+  }
   let p = 0.36 + (c.attrs.dribbling - (d.attrs.tackling * 0.6 + d.attrs.marking * 0.4)) * 0.0065
-    + (c.attrs.accel - d.attrs.accel) * 0.002;
+    + (c.attrs.accel - d.attrs.accel) * 0.002 + (c.attrs.agility - d.attrs.agility) * 0.0025;
   if (jockey) p -= 0.1;
   if (shepherd) p -= 0.05;
-  if (d.stunUntil > match.time) p += 0.25;
   p = clamp(p, 0.1, 0.75);
   c.takeOnCdUntil = match.time + 1.2;
   if (rng.chance(p)) {
     d.stunUntil = match.time + 0.7 + rng.float(0, 0.35);
+    d.beatenBy = c; d.beatenAt = match.time;
     c.burstUntil = match.time + 0.8;
     match.events.emit({ type: 'dribble', t: match.clock(), player: c, defender: d, success: true });
     return true;
@@ -251,6 +265,9 @@ export function resolveBallContacts(match) {
       if (p.stunUntil > t + 0.3) continue;
       const gkHands = p.isGK && inOwnBox(p.team.dir, ball) && !(ball.flight && ball.flight.team === p.team && ball.flight.kind !== 'loose');
       let reach = gkHands ? PLAYER.gkReach : PLAYER.reach;
+      // Interceptions (V1.2) : allonge sur les passes adverses (jambe tendue, timing).
+      const oppPass = ball.flight && ball.flight.team !== p.team && ball.flight.kind !== 'loose' && ball.flight.kind !== 'shot';
+      if (!gkHands && oppPass) reach *= 0.85 + p.attrs.interceptions * 0.0026;
       if (gkHands) {
         // Plongeon : la portée s'allonge après le temps de réaction du gardien.
         const f = ball.flight;
@@ -260,7 +277,8 @@ export function resolveBallContacts(match) {
           reach += diveMax * clamp((t - f.t0 - react) / 0.22, 0, 1);
         } else if (p.diveUntil > t) reach += diveMax;
       }
-      const maxZ = gkHands ? PLAYER.gkHandsMax : PLAYER.headMax;
+      // Détente (V1.2) : hauteur maximale atteinte de la tête ou des mains.
+      const maxZ = (gkHands ? PLAYER.gkHandsMax : PLAYER.headMax) + (p.attrs.jumping - 60) * 0.006;
       // Détection balayée : distance au segment parcouru par le ballon pendant le pas.
       const prev = ball.prev || ball;
       const sd = segmentDistance(p.pos, prev, ball);
@@ -292,7 +310,8 @@ export function resolveBallContacts(match) {
     const aerial = ball.z > PLAYER.headMin;
     let best = -Infinity;
     for (const c of cands) {
-      const k = aerial ? c.p.attrs.heading * 0.6 + c.p.attrs.strength * 0.4 : c.p.attrs.technique * 0.5 + c.p.attrs.strength * 0.3 + c.p.attrs.positioning * 0.2;
+      const A = c.p.attrs;
+      const k = aerial ? A.heading * 0.45 + A.jumping * 0.35 + A.strength * 0.2 : A.firstTouch * 0.3 + A.agility * 0.2 + A.strength * 0.3 + A.anticipation * 0.2;
       // Dans sa surface, le défenseur fait face au jeu et part avec un temps d'avance.
       const homeBox = aerial && inOwnBox(c.p.team.dir, ball) ? 0.18 : 0;
       const s = k / 100 - c.d * 0.35 + match.rng.float(0, 0.55) + (c.gkHands ? 0.5 : 0) + homeBox;
@@ -326,7 +345,7 @@ function touchBall(match, p, gkHands, contactD = 0) {
     const tRead = flight ? t - flight.t0 : 0.5;
     let pSave = 0.93 - Math.max(0, sp - 14) * 0.013 - Math.max(0, dBody - 0.8) * 0.17 - (z > 1.9 ? 0.08 : 0)
       + clamp((tRead - 0.4) * 0.3, 0, 0.12) + (p.attrs.reflexes - 70) * 0.006;
-    if (!isShot) pSave = 0.96 - Math.max(0, z - 2.2) * 0.3 + (p.attrs.handling - 70) * 0.004;
+    if (!isShot) pSave = 0.96 - Math.max(0, z - 2.2 - (p.attrs.jumping - 65) * 0.008) * 0.3 + (p.attrs.handling - 70) * 0.004;
     pSave = clamp(pSave, 0.08, 0.98);
     // Sortie aux poings (choix du gardien incarné, V1) : plus sûre qu'un captage
     // dans la foule, mais le ballon reste en jeu.
@@ -373,6 +392,15 @@ function touchBall(match, p, gkHands, contactD = 0) {
     return;
   }
 
+  // --- Volée (V1.2) : ballon à mi-hauteur pour un attaquant dans la surface ---
+  if (sameTeam && !gkHands && z > 0.45 && z <= PLAYER.headMin && flight && (flight.kind === 'cross' || flight.kind === 'pass' || flight.kind === 'header')) {
+    const u = uOf(p.team.dir, p.pos.x), v = vOf(p.team.dir, p.pos.y);
+    if (u > 84 && Math.abs(v - 34) < 14 && rng.chance(0.05 + p.attrs.volleys * 0.0016)) {
+      p.touchCdUntil = 0;
+      shoot(match, p, { volley: true, keyPasser: flight.from });
+      return;
+    }
+  }
   // --- Jeu de tête ---
   if (z > PLAYER.headMin) {
     headBall(match, p);
@@ -381,7 +409,7 @@ function touchBall(match, p, gkHands, contactD = 0) {
 
   // --- Contrôle / interception au sol ou à mi-hauteur ---
   const pressure = pressureAt(p.pos, p.team.opponent.active, 3);
-  const touch = p.attrs.technique;
+  const touch = p.attrs.firstTouch;
   let pCtrl;
   const isShot = flight?.kind === 'shot' && !sameTeam;
   if (isShot) {
@@ -393,18 +421,31 @@ function touchBall(match, p, gkHands, contactD = 0) {
     } else p.touchCdUntil = t + 1;
     return;
   }
+  // V1.2 : premier contrôle choisi par le joueur incarné (une touche, orienté, protégé).
+  const plan = sameTeam && flight?.intended === p && p.intent?.kind === 'receive' && !p.intent.preview ? p.intent : null;
+  if (plan) {
+    p.intent = null;
+    if (plan.plan === 'oneTouch' && plan.target && !plan.target.sentOff) { oneTouchPass(match, p, plan.target); return; }
+    if (plan.plan === 'shot') { p.touchCdUntil = 0; shoot(match, p, { oneTouch: true, volley: z > 0.45, keyPasser: flight.from }); return; }
+    if (plan.plan === 'clear') { kick(match, p, { kind: 'clear', to: { x: p.pos.x + p.team.dir * 45, y: p.pos.y + (p.pos.y < 34 ? -8 : 8) }, v0: 24, vz: 9, oneTouch: true }); return; }
+  }
   if (sameTeam || !flight || flight.kind === 'loose') {
     pCtrl = 0.985 - Math.max(0, rel - 12) * 0.025 - pressure * 0.07 + (touch - 65) * 0.003 - (z > 0.6 ? 0.1 : 0);
+    if (plan?.plan === 'turn') pCtrl -= 0.05 + (1 - touch / 100) * 0.12 + pressure * 0.08; // contrôle orienté : plus exigeant
+    if (plan?.plan === 'shield') pCtrl += 0.03 + (p.attrs.strength - 60) * 0.001;
   } else {
     // Interception d'une passe adverse.
-    pCtrl = 0.86 - Math.max(0, rel - 6) * 0.045 + (p.attrs.positioning - 65) * 0.004 - (z > 0.6 ? 0.2 : 0);
+    pCtrl = 0.86 - Math.max(0, rel - 6) * 0.045 + (p.attrs.interceptions - 65) * 0.004 - (z > 0.6 ? 0.2 : 0);
   }
   pCtrl = clamp(pCtrl, 0.05, 0.985);
   const r = rng.next();
   if (r < pCtrl) {
     // Premier contrôle : délai selon la vitesse du ballon et la technique.
-    p.controlUntil = t + clamp(0.12 + rel * 0.018 - touch * 0.0012, 0.05, 0.45);
+    p.controlUntil = t + clamp(0.12 + rel * 0.018 - touch * 0.0012, 0.05, 0.45) * (plan?.plan === 'turn' ? 0.55 : 1);
     gainPossession(match, p, sameTeam ? 'control' : 'interception');
+    if (plan?.plan === 'turn' && plan.dir) { p.dribbleDir = plan.dir; p.dribbleUntil = t + 0.9; p.burstUntil = t + 0.6; }
+    if (plan?.plan === 'shield') p.shieldUntil = t + 1.2;
+    if (plan) match.events.emit({ type: 'first_touch', t: match.clock(), player: p, plan: plan.plan, ok: true });
     return;
   }
   // Contrôle raté ou interception partielle : le ballon est dévié.
@@ -416,9 +457,21 @@ function touchBall(match, p, gkHands, contactD = 0) {
   if (sameTeam || !flight || flight.kind === 'loose') {
     deflect(match, p, 0.35, true);
     match.events.emit({ type: 'miscontrol', t: match.clock(), player: p });
+    if (plan) match.events.emit({ type: 'first_touch', t: match.clock(), player: p, plan: plan.plan, ok: false });
     return;
   }
   p.touchCdUntil = t + 0.5;
+}
+
+/** Remise en une touche vers un partenaire (V1.2) : rapide, plus exigeante techniquement. */
+function oneTouchPass(match, p, mate) {
+  const lead = { x: mate.pos.x + mate.vel.x * 0.55, y: mate.pos.y + mate.vel.y * 0.55 };
+  const d = dist(p.pos, lead);
+  const lofted = d > 28;
+  const v0 = lofted ? clamp(Math.sqrt(d * 9.81) * 0.72, 12, 26) : clamp(rollSpeedFor(d, 3.5), 6, 24);
+  const vz = lofted ? 5 : 0;
+  kick(match, p, { kind: 'pass', to: lead, v0, vz, intended: mate, oneTouch: true, subkind: lofted ? 'lofted' : 'ground' });
+  match.events.emit({ type: 'first_touch', t: match.clock(), player: p, plan: 'oneTouch', ok: true });
 }
 
 /** Ballon dévié par un joueur (perte de vitesse, direction perturbée). */

@@ -1,7 +1,7 @@
-# Couloir gauche — V1.1 : carrière, tous les postes, détection, huit semaines au centre
+# Couloir gauche — V1.2 : jeu mobile en paysage, habilités, progression par l’expérience
 
 RPG de carrière footballistique **original**. Chaque joueur construit sa propre
-histoire, quel que soit son poste : création du personnage à 15 ou 16 ans,
+histoire, quel que soit son poste : création du personnage à 16 ans,
 journée de détection (ateliers, lecture du jeu, match), propositions de centres
 de formation fictifs, choix libre et sauvegarde.
 
@@ -10,6 +10,12 @@ Le moteur de match 2D des V0 à V0.2 est conservé : il fait désormais vivre
 défensif, relayeur, milieu offensif, ailier, avant-centre), chacune avec ses
 propres situations, décisions, statistiques et critères d’évaluation.
 
+> V1.2 : refonte graphique (paysage d’abord, grandes tuiles, menu de carrière
+> en cinq rubriques), **habilités** détaillées et **jauges d’expérience**,
+> entraînement au choix (coach, personnalisé, express), ateliers variés et
+> lisibles, notation recalibrée par poste. Voir « Nouveautés V1.2 » et
+> `docs/BILAN-V1.2.md`. La V1.1 est archivée et jouable sous `foot/v11/`.
+>
 > V1.1 : les **huit premières semaines** au centre de formation (voir plus bas)
 > et des ateliers plus lisibles (cadrage, trajectoires, revoir, explications).
 >
@@ -18,7 +24,7 @@ propres situations, décisions, statistiques et critères d’évaluation.
 > des huit semaines annoncé). Saisons, contrats professionnels, transferts et
 > progression pluriannuelle : versions suivantes. Bilan et limites :
 > `docs/BILAN-V1.md`. Versions précédentes archivées et jouables :
-> `foot/v0/`, `foot/v01/`, `foot/v02/`, `foot/v1/`.
+> `foot/v0/`, `foot/v01/`, `foot/v02/`, `foot/v1/`, `foot/v11/`.
 
 ## Lancer le prototype
 
@@ -36,6 +42,46 @@ sur le site, la page est servie sous `/foot/` (marquée `noindex`) ; la V0
 archivée sous `/foot/v0/`.
 
 Navigateurs : Chrome, Edge, Firefox, Safari récents (ES2020, Canvas 2D).
+
+## Nouveautés V1.2
+
+- **Paysage d’abord** : sur téléphone tenu en portrait, le jeu invite à le
+  tourner (on peut continuer en portrait, la mise en page se replie). Écrans en
+  grandes tuiles colorées défilant horizontalement, illustrations (stade,
+  vestiaire, terrain, centre), couleurs du club, portrait et maillot du joueur.
+- **Menu de carrière en cinq rubriques** : *Accueil* (tuile « Continuer » qui
+  reprend exactement l’étape en cours, prochain match, état du joueur, semaine
+  express, progression, classement, calendrier), *Mon joueur* (carte joueur,
+  habilités par groupe avec leur jauge), *Entraînement*, *Mon club* (effectif,
+  relations, consigne), *Compétitions* (classement, calendrier, résultats).
+- **Création** : 16 ans pour toute nouvelle carrière (les carrières existantes
+  gardent leur âge), quatre écrans. **Habilités** en six groupes — Physique,
+  Technique, Offensive, Défensive, Mentale, Gardien — chacune reliée à un
+  attribut du moteur, sans doublon (`src/career/skills.js`, `src/engine/attrs.js`).
+- **Progression par l’expérience** : chaque habilité a une jauge de 0 à 100 % ;
+  à 100 % elle gagne +1. En match, les **actions réelles** (passes, duels,
+  appels, arrêts, replis…) désignent les habilités qui progressent et la
+  **note fixe le multiplicateur** (un mauvais match fait progresser, moins).
+  Joué ou simulé : mêmes actions du moteur, même gain. Chaque source a une clé
+  unique : jamais de double crédit. Gains plus rapides jeune, rendements
+  décroissants près du plafond, talent individuel.
+- **Entraînement** : programme du coach (recommandé d’après le poste et la
+  marge de progression), personnalisé (1 à 3 habilités) ou express (programme
+  par défaut enregistré, intensité adaptée à la fatigue, récupération imposée
+  si le joueur est usé ou touché). Plusieurs ateliers et quatre variantes de
+  mise en place (base, côté opposé, plus de pression, espace réduit).
+- **Ateliers** : terrain à proportions fixes, orientation stable entre le choix
+  et l’exécution, partenaires / adversaires / joueur / ballon distincts,
+  lignes de passe, options lettrées et colorées avec **aperçu avant
+  validation**, *Revoir* avant de choisir, conséquences numérotées après coup.
+- **Notation** recalibrée dans les contextes réellement joués (détection,
+  championnat, Match rapide) ; pénalités et petits gains répétés dans une même
+  séquence comptés une fois ; audit : `node tools/audit-ratings-v12.mjs`.
+- **Écran de progression après match** : note, détail des habilités touchées
+  (jauge animée, +1 signalés), total de la semaine.
+
+Sauvegardes : les carrières V1.1 sont importées une fois, converties (habilités,
+jauges, programme), les originales restent intactes.
 
 ## Carrière libre (V1)
 
@@ -201,6 +247,9 @@ concédé, expulsion).
 npm test                         # tests node:test (≈ 1 min)
 npm run smoke                    # test de fumée navigateur (Playwright, si installé)
 npm run calibrate -- 16 45       # 16 matchs IA contre IA de 2×45′ : moyennes statistiques
+node tools/calibrate-v12.mjs 36  # normes de notation par poste (détection, championnat, Match rapide)
+node tools/audit-ratings-v12.mjs 24   # distribution des notes, doublons, diversité des situations
+node tools/progress-v12.mjs 3    # progression sur huit semaines simulées, par poste
 ```
 
 `tools/debug.html` (servi par `npm run serve`) rejoue un match à une graine
@@ -223,6 +272,7 @@ foot/
   src/game/                   session, rythme du match, présentation différée (presenter.js)
   src/career/                 V1 : création (player), ateliers (drills), détection, centres, recrutement, sauvegarde, carrière ;
                               V1.1 : saison de huit semaines (season), sauvegardes multiples (save)
+                              V1.2 : habilités (skills), expérience (progression), programmes (training), migration (migrate)
   src/stories/                V1 : histoires (Noé Varenne)
   src/ui/                     rendu Canvas, match (app.js), carrière (career-ui.js), ateliers (drill-screen.js),
                               saison (season-ui.js), illustrations (art.js)
@@ -232,5 +282,7 @@ foot/
   docs/BILAN-V0.1.md          bilan des corrections et mesures de la V0.1
   docs/BILAN-V0.2.md          bilan de la V0.2 (lisibilité des décisions)
   docs/BILAN-V1.md            bilan de la V1 (carrière, postes, détection) et limites
-  v0/, v01/, v02/             sauvegardes jouables de la V0, de la V0.1 et de la V0.2
+  docs/BILAN-V1.2.md          bilan de la V1.2 (refonte, habilités, progression, notation)
+  ui12.css                    direction artistique V1.2
+  v0/, v01/, v02/, v1/, v11/  sauvegardes jouables des versions précédentes
 ```

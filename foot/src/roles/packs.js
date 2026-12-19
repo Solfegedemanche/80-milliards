@@ -153,7 +153,7 @@ function buildGkOneVOne(d, F, c, key) {
   const cu = U(c.pos), cv = V(c.pos);
   const dd = dist(p.pos, c.pos);
   const fresh = c.controlUntil > now;
-  const pSm = clamp(0.44 + ((p.attrs.diving + p.attrs.reflexes) / 2 - 70) * 0.007 + (p.attrs.positioning - 70) * 0.003 - (c.attrs.composure - 70) * 0.004 - (c.attrs.dribbling - 70) * 0.003 + (fresh ? 0.14 : 0), 0.12, 0.86);
+  const pSm = clamp(0.44 + ((p.attrs.gkRushing + p.attrs.reflexes) / 2 - 70) * 0.007 + (p.attrs.positioning - 70) * 0.003 - (c.attrs.composure - 70) * 0.004 - (c.attrs.dribbling - 70) * 0.003 + (fresh ? 0.14 : 0), 0.12, 0.86);
   // Pour arriver au contact, il faut couvrir la distance avant la frappe.
   const tGk = dd / 7.2, tShot = Math.max(0.3, (cu - 14) / 7);
   const reach = clamp(1 - (tGk - tShot) / 1.2, 0, 1);

@@ -3,7 +3,7 @@
 // aucune règle : ils affichent l'état de carrière (career/) et appellent ses
 // transitions. Le match de détection réutilise l'écran de match existant.
 import { openDrill } from './drill-screen.js';
-import { avatarSvg, crestSvg, flagSvg, sceneSvg } from './art.js';
+import { avatarSvg, crestSvg, flagSvg, sceneSvg, tileArt, jerseySvg, kitPattern } from './art.js';
 import { POSITIONS, FAMILIES } from '../roles/roles.js';
 import { roleBriefing } from '../roles/briefing.js';
 import { MENTALITIES } from '../tactics/instructions.js';
@@ -12,6 +12,7 @@ import {
   defaultProfile, familyOfPosition, finalizeProfile, randomProfile, stepAptitude, validateProfile, withPosition,
 } from '../career/player.js';
 import { DETECTION_TEAMS, PROGRAM, TEMPLATES, profileSlot } from '../career/drills.js';
+import { SKILLS, skillGroupsFor, keySkills } from '../career/skills.js';
 import {
   detectionMatchConfig, matchSummary, recordMatch, recordTactic, recordTech, simulateMatch, simulateTacticRep,
   simulateTechRep, tacticRep,
@@ -38,9 +39,12 @@ let hooks = { startMatch: () => {} };
 let wizStep = 0;
 
 /** Affiche un écran (section.screen) et masque les autres. */
+const SPLIT = new Set(['hub', 'offers', 'academy', 'stories']);
 export function showScreen(id) {
   $$('.screen').forEach((s) => s.classList.toggle('active', s.id === id));
   const el = document.getElementById(id);
+  // V1.2 : en paysage, les écrans à bandeau illustré passent en deux volets.
+  if (el && SPLIT.has(id)) el.classList.add('v12-split');
   if (el) el.scrollTop = 0;
   window.scrollTo(0, 0);
   document.body.dataset.screen = id;
@@ -49,38 +53,63 @@ export function showScreen(id) {
 function persist() { if (career && careerId) saveCareer(careerId, career, storage); }
 
 // ================================================================ accueil
+// V1.2 : accueil en tuiles, paysage d'abord. La carrière la plus récente se
+// reprend d'un geste ; les autres modes sont à une tuile.
+function careerColors(e) {
+  const ac = e.academyId ? academyById(e.academyId) : null;
+  return ac ? ac.colors : KIT;
+}
+
 function renderHome() {
   const list = listCareers(storage);
   const posLabel = (id) => (id && POSITIONS[id] ? POSITIONS[id].label : 'Poste à choisir');
-  $('#home').innerHTML = `
-    <div class="scene-head tall">${sceneSvg('stade')}<div class="scene-title">
-      <div class="brand-mark">◤</div>
-      <h1>Couloir gauche</h1><p>Votre carrière commence à 15 ans. Un poste, un profil, une journée pour convaincre, puis huit semaines pour s’imposer.</p></div></div>
-    <div class="wrap home-actions">
-      ${list.length ? `<div class="careers"><span class="kicker">Vos carrières</span>${list.map((e) => `<div class="career-row">
-        <button class="hero-btn primary" data-open="${esc(e.id)}"><span class="hb-k">Continuer${e.importedFrom === 'v1' ? ' · importée de la V1' : ''}</span><b>${esc(e.name)}</b><small>${esc(posLabel(e.position))} · ${esc(summaryLabel(e))}</small></button>
-        <button class="icon-btn del" data-del="${esc(e.id)}" aria-label="Supprimer la carrière ${esc(e.name)}" title="Supprimer">✕</button></div>`).join('')}</div>` : ''}
-      <button class="hero-btn" id="hNew"><span class="hb-k">${list.length ? 'Nouvelle carrière' : 'Carrière libre'}</span><b>Créer un joueur</b><small>Tous les postes, du gardien à l’avant-centre. Chaque carrière est indépendante.</small></button>
-      <button class="hero-btn" id="hStories"><span class="hb-k">Histoires</span><b>Parcours scénarisés</b><small>Noé Varenne, huit semaines pour s’imposer.</small></button>
-      <button class="hero-btn ghosty" id="hQuick"><span class="hb-k">Match rapide</span><b>Moteur de match</b><small>Le latéral gauche de l’Étoile de Mirevent, réglages libres.</small></button>
-      <p class="fine">V1.1 · Équipes, centres et joueurs fictifs. Carrières sauvegardées sur cet appareil.</p>
-    </div>`;
+  const [last, ...others] = list;
+  const lastCareer = last ? loadCareer(last.id, storage)?.career : null;
+  const lp = lastCareer?.profile || lastCareer?.draft || null;
+  const lc = last ? careerColors(last) : KIT;
+  $('#home').innerHTML = `<div class="g-shell">
+    <header class="g-top"><div class="brand-mark" aria-hidden="true">◤</div>
+      <div class="g-title"><b>Couloir gauche</b><small>Carrière de footballeur · V1.2</small></div>
+      <div class="g-chipline"><span class="g-chip">${list.length} carrière${list.length > 1 ? 's' : ''}</span></div></header>
+    <main class="g-main"><div class="g-board">
+      ${last ? `<button class="tile hero span2 wide" data-open="${esc(last.id)}" style="--club1:${lc[0]};--club2:${lc[1]}">
+          <span class="art">${tileArt(last.stage === 'season' ? 'centre' : 'stade', lc, last.academyId ? academyById(last.academyId).short : '')}</span>
+          <span class="t-go">Continuer ›</span>
+          ${lp ? `<span class="home-av">${avatarSvg(lp, { kit: [lc[0], lc[1]], size: 120, id: 'hav' })}</span>` : ''}
+          <span class="t-k">Reprendre${last.importedFrom ? ` · importée de la ${last.importedFrom === 'v1' ? 'V1' : 'V1.1'}` : ''}</span>
+          <span class="t-h">${esc(last.name)}</span>
+          <span class="t-s">${esc(posLabel(last.position))} · ${esc(summaryLabel(last))}</span></button>`
+        : `<button class="tile hero span2 wide" id="hNew0"><span class="art">${tileArt('stade', KIT)}</span><span class="t-go">Jouer ›</span>
+          <span class="t-k">Nouvelle carrière</span><span class="t-h">Votre carrière commence à 16 ans</span>
+          <span class="t-s">Un poste, un profil, une journée de détection pour convaincre, puis huit semaines pour s’imposer.</span></button>`}
+      <button class="tile lime" id="hNew"><span class="t-k">Carrière</span><span class="t-h">Créer un joueur</span><span class="t-s">Tous les postes, du gardien à l’avant-centre.</span></button>
+      <button class="tile violet" id="hStories"><span class="art">${tileArt('vestiaire', ['#0f6b5a', '#f1f1e8'], 3)}</span><span class="t-k">Histoires</span><span class="t-h">Parcours scénarisés</span><span class="t-s">Noé Varenne, huit semaines pour s’imposer.</span></button>
+      <button class="tile cyan" id="hQuick"><span class="art">${tileArt('stade', ['#0b3b7a', '#3ec7ff'])}</span><span class="t-k">Match rapide</span><span class="t-h">Moteur de match</span><span class="t-s">Le latéral gauche de l’Étoile de Mirevent.</span></button>
+      ${others.map((e) => { const c = careerColors(e); return `<div class="tile dark career-tile" style="--t1:${c[0]};--t2:#0b1226">
+        <button class="ct-open" data-open="${esc(e.id)}"><span class="t-k">${esc(posLabel(e.position))}</span><span class="t-h">${esc(e.name)}</span><span class="t-s">${esc(summaryLabel(e))}${e.importedFrom ? ` · importée (${e.importedFrom === 'v1' ? 'V1' : 'V1.1'})` : ''}</span></button>
+        <button class="icon-btn del" data-del="${esc(e.id)}" aria-label="Supprimer la carrière ${esc(e.name)}" title="Supprimer">✕</button></div>`; }).join('')}
+      ${last ? `<div class="tile ghost home-del"><span class="t-k">${esc(last.name)}</span><span class="t-s">Supprimer cette carrière</span><button class="icon-btn del" data-del="${esc(last.id)}" aria-label="Supprimer la carrière ${esc(last.name)}" title="Supprimer">✕</button></div>` : ''}
+      <div class="tile ghost"><span class="t-k">À propos</span><span class="t-s">Équipes, centres et joueurs fictifs. Carrières sauvegardées sur cet appareil ; celles de la V1.1 sont importées automatiquement (les originales restent intactes).</span></div>
+    </div></main></div>`;
   $$('#home [data-open]').forEach((b) => b.addEventListener('click', () => openCareer(b.dataset.open)));
-  $$('#home [data-del]').forEach((b) => b.addEventListener('click', () => {
+  $$('#home [data-del]').forEach((b) => b.addEventListener('click', (ev) => {
+    ev.stopPropagation();
     const e = list.find((x) => x.id === b.dataset.del);
     if (!confirm(`Supprimer définitivement la carrière de ${e?.name || 'ce joueur'} ?`)) return;
     deleteCareer(b.dataset.del, storage);
     if (careerId === b.dataset.del) { career = null; careerId = null; }
     renderHome();
   }));
-  $('#hNew').addEventListener('click', () => {
+  const startNew = () => {
     career = newCareer('libre');
     career.draft = defaultProfile();
     careerId = newCareerId();
     wizStep = 0;
     persist();
     route();
-  });
+  };
+  $('#hNew').addEventListener('click', startNew);
+  $('#hNew0')?.addEventListener('click', startNew);
   $('#hStories').addEventListener('click', () => { renderStories(); showScreen('stories'); });
   $('#hQuick').addEventListener('click', () => showScreen('setup'));
 }
@@ -131,13 +160,12 @@ function renderStories() {
 function bindHome(root) { $$('[data-home]', root).forEach((b) => b.addEventListener('click', () => { renderHome(); showScreen('home'); })); }
 
 // ================================================================ création
+// V1.2 : quatre étapes rapides (l'âge de départ est fixé à 16 ans).
 const STEPS = [
-  { id: 'identite', title: 'Identité' },
-  { id: 'apparence', title: 'Apparence' },
-  { id: 'poste', title: 'Poste' },
-  { id: 'profil', title: 'Profil de jeu' },
-  { id: 'aptitudes', title: 'Aptitudes' },
-  { id: 'resume', title: 'Fiche' },
+  { id: 'identite', title: 'Identité et apparence', parts: ['identite', 'apparence'] },
+  { id: 'poste', title: 'Poste et profil de jeu', parts: ['poste', 'profil'] },
+  { id: 'aptitudes', title: 'Aptitudes', parts: ['aptitudes'] },
+  { id: 'resume', title: 'Fiche du joueur', parts: ['resume'] },
 ];
 
 function draftPreview(d) {
@@ -147,27 +175,25 @@ function draftPreview(d) {
 
 function renderWizard() {
   const d = career.draft;
-  const step = STEPS[wizStep];
+  const step = STEPS[Math.min(wizStep, STEPS.length - 1)];
   const fp = draftPreview(d);
-  $('#create').innerHTML = `
-    <div class="wiz-top">
-      <button class="icon-btn" id="wHome" aria-label="Accueil">‹</button>
-      <div class="dots">${STEPS.map((s, i) => `<i class="${i < wizStep ? 'done' : i === wizStep ? 'on' : ''}" title="${s.title}"></i>`).join('')}</div>
-      <span class="wiz-step">${wizStep + 1}/${STEPS.length}</span>
-    </div>
-    <div class="wiz-id" id="wizId">${idHeader(d, fp)}</div>
-    <div class="wrap wiz-body"><h2 class="step-t">${step.title}</h2>${stepHtml(step.id, d, fp)}</div>
-    <div class="wiz-nav">
-      <button class="ghost" id="wPrev" ${wizStep === 0 ? 'disabled' : ''}>Retour</button>
-      ${step.id === 'resume' ? '<button class="primary" id="wGo">Se présenter à la détection</button>' : '<button class="primary" id="wNext">Suivant</button>'}
-    </div>`;
-  bindStep(step.id);
+  $('#create').innerHTML = `<div class="cr12">
+    <header class="g-top cr-top"><button class="g-icon" id="wHome" aria-label="Accueil">‹</button>
+      <div class="g-title"><b>Création du joueur</b><small>${esc(step.title)}</small></div>
+      <div class="steps" aria-label="Étape ${wizStep + 1} sur ${STEPS.length}">${STEPS.map((x, i) => `<i class="${i < wizStep ? 'done' : i === wizStep ? 'on' : ''}" title="${x.title}"></i>`).join('')}</div></header>
+    <aside class="cr-card" id="wizId">${idHeader(d, fp)}</aside>
+    <div class="cr-body"><div class="wiz-body">${step.parts.map((pid) => `<section class="cr-part">${stepHtml(pid, d, fp)}</section>`).join('')}</div></div>
+    <nav class="cr-nav">
+      <button class="g-btn" id="wPrev" ${wizStep === 0 ? 'disabled' : ''}>Retour</button>
+      ${step.id === 'resume' ? '<button class="g-btn go" id="wGo">Se présenter à la détection ›</button>' : '<button class="g-btn go" id="wNext">Suivant ›</button>'}
+    </nav></div>`;
+  for (const pid of step.parts) bindStep(pid);
   $('#wHome').addEventListener('click', () => { persist(); renderHome(); showScreen('home'); });
   $('#wPrev').addEventListener('click', () => { wizStep = Math.max(0, wizStep - 1); renderWizard(); });
   $('#wNext')?.addEventListener('click', () => {
-    const errs = stepErrors(step.id, career.draft);
+    const errs = step.parts.flatMap((pid) => stepErrors(pid, career.draft));
     if (errs.length) { flash(errs[0]); return; }
-    wizStep++; persist(); renderWizard(); window.scrollTo(0, 0);
+    wizStep++; persist(); renderWizard();
   });
   $('#wGo')?.addEventListener('click', () => {
     try {
@@ -178,13 +204,17 @@ function renderWizard() {
   });
 }
 
+/** Carte joueur : niveau, poste, portrait, maillot (couleurs de la détection). */
 function idHeader(d, fp) {
   const fam = familyOfPosition(d.position);
-  return `<div class="wiz-av">${avatarSvg({ ...d, number: fp?.number ?? '' }, { kit: KIT, size: 72, id: 'wav' })}</div>
-      <div><b>${esc(d.firstName || 'Prénom')} ${esc(d.lastName || 'Nom')}</b>
-      <small>${flagSvg(d.nationality, 16)} ${d.age} ans · ${d.height} cm · pied ${d.foot}</small>
-      <small>${esc(POSITIONS[d.position].label)} · ${esc(ARCHETYPES[fam].find((a) => a.id === d.archetype)?.label || '')}</small></div>
-      ${fp ? `<div class="ovr"><b>${fp.overall}</b><small>niveau</small></div>` : ''}`;
+  return `<div class="pcard" style="--club1:${KIT[0]};--club2:${KIT[1]}">
+      ${fp ? `<div class="pc-ovr">${fp.overall}<small>Niveau</small></div>` : ''}
+      <div class="pc-pos">${esc(POSITIONS[d.position].abbr)}</div>
+      <div class="pc-jersey">${jerseySvg([KIT[0], KIT[1]], fp?.number ?? '', { pattern: 'plain', size: 86, id: 'wjs' })}</div>
+      <div class="pc-art">${avatarSvg({ ...d, number: fp?.number ?? '' }, { kit: KIT, size: 200, id: 'wav' })}</div>
+      <div class="pc-name">${esc(d.firstName || 'Prénom')} ${esc(d.lastName || 'Nom')}</div>
+      <div class="pc-sub">${flagSvg(d.nationality, 16)} ${d.age} ans · ${d.height} cm · pied ${d.foot}</div>
+      <div class="pc-sub">${esc(POSITIONS[d.position].label)} · ${esc(ARCHETYPES[fam].find((a) => a.id === d.archetype)?.label || '')}</div></div>`;
 }
 
 /** Met à jour la carte d'identité sans reconstruire l'étape (garde le focus du champ). */
@@ -207,8 +237,8 @@ function stepHtml(id, d, fp) {
     <label class="fld"><span>Prénom</span><input id="fFirst" maxlength="20" autocomplete="off" value="${esc(d.firstName)}" placeholder="Ex. Lenny"></label>
     <label class="fld"><span>Nom</span><input id="fLast" maxlength="20" autocomplete="off" value="${esc(d.lastName)}" placeholder="Ex. Marceau"></label>
     <div class="fld"><span>Nationalité</span><div class="chips scroll">${NATIONALITIES.map((n) => `<button class="chip ${n.id === d.nationality ? 'on' : ''}" data-nat="${n.id}">${flagSvg(n.id, 18)} ${esc(n.label)}</button>`).join('')}</div></div>
-    <div class="fld"><span>Âge</span><div class="seg2">${[15, 16].map((a) => `<button data-age="${a}" class="${d.age === a ? 'on' : ''}"><b>${a} ans</b><small>${a === 15 ? 'Plus de marge de progression' : 'Un peu plus prêt physiquement'}</small></button>`).join('')}</div></div>
-    <button class="ghost small" id="fRandom">Surprends-moi</button>`;
+    <p class="hint">Toutes les carrières commencent à ${d.age} ans, à l’entrée en centre de formation.</p>
+    <button class="g-btn" id="fRandom">Surprends-moi</button>`;
   if (id === 'apparence') return `
     <div class="fld"><span>Teint</span><div class="swatches">${LOOKS.skin.map((c, i) => `<button class="sw ${d.look.skin === i ? 'on' : ''}" data-skin="${i}" style="background:${c}" aria-label="Teint ${i + 1}"></button>`).join('')}</div></div>
     <div class="fld"><span>Coiffure</span><div class="chips">${LOOKS.hairStyle.map((h) => `<button class="chip ${d.look.hairStyle === h.id ? 'on' : ''}" data-hair="${h.id}">${esc(h.label)}</button>`).join('')}</div></div>
@@ -244,12 +274,11 @@ function stepHtml(id, d, fp) {
     }).join('')}</div>
     ${fp ? swHtml(fp) : ''}`;
   }
-  // Fiche finale
+  // Fiche finale (V1.2) : toutes les habilités, par famille ; ★ = habilité clé du poste.
   if (!fp) return '<p>Profil incomplet.</p>';
-  const keys = KEY_SHOW[fam];
-  return `<div class="card sheet-card">
-      ${keys.map((k) => `<div class="attr-row"><span>${esc(ATTR_LABELS[k])}</span><div class="track"><i style="width:${fp.attrs[k]}%"></i></div><b>${fp.attrs[k]}</b></div>`).join('')}
-    </div>
+  const key = new Set(keySkills(fam, 6));
+  return `<div class="sk-groups">${skillGroupsFor(fam).map((g) => `<div class="sk-group" style="--gc:${g.color}"><h4>${esc(g.label)}</h4>
+      ${g.skills.map((k) => `<div class="sk ${key.has(k) ? 'key' : ''}" title="${esc(SKILLS[k].fx)}"><span>${esc(SKILLS[k].label)}</span><b>${fp.skills[k]}</b></div>`).join('')}</div>`).join('')}</div>
     ${swHtml(fp)}
     <div class="card"><b>Marge de progression estimée</b><p class="hint">Entre ${fp.potential.low} et ${fp.potential.high} selon votre travail et votre parcours. Ce n’est qu’une estimation : chaque centre jugera par lui-même.</p></div>`;
 }
@@ -286,10 +315,9 @@ function bindStep(id) {
     $('#fFirst').addEventListener('input', (e) => { setDraft({ firstName: e.target.value }, false); refreshHeader(); });
     $('#fLast').addEventListener('input', (e) => { setDraft({ lastName: e.target.value }, false); refreshHeader(); });
     $$('[data-nat]', root).forEach((b) => b.addEventListener('click', () => setDraft({ nationality: b.dataset.nat })));
-    $$('[data-age]', root).forEach((b) => b.addEventListener('click', () => setDraft({ age: +b.dataset.age })));
     $('#fRandom').addEventListener('click', () => {
       const p = randomProfile(createRng(Math.floor(Math.random() * 1e9)));
-      setDraft(p);
+      setDraft({ ...p, age: career.draft.age });
     });
   }
   if (id === 'apparence') {
@@ -550,6 +578,14 @@ export function initCareerUI(h) {
     startMatch: (o) => hooks.startMatch(o),
     goHome: () => { persist(); renderHome(); showScreen('home'); },
   });
+  // V1.2 : invitation à tourner le téléphone (refusable) ; verrouillage paysage si le navigateur le permet.
+  try { if (sessionStorage.getItem('cg-rot-ok')) document.body.classList.add('rot-ok'); } catch { /* rien */ }
+  $('#rotateOk')?.addEventListener('click', () => {
+    document.body.classList.add('rot-ok');
+    try { sessionStorage.setItem('cg-rot-ok', '1'); } catch { /* rien */ }
+  });
+  const tryLock = () => { try { screen.orientation?.lock?.('landscape')?.catch?.(() => {}); } catch { /* non pris en charge */ } };
+  document.addEventListener('pointerdown', tryLock, { once: true });
   renderHome();
   showScreen('home');
   // Accès pour les tests de fumée.

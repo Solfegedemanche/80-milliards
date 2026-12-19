@@ -141,3 +141,54 @@ export function shade(hex, k) {
   const r = ch((n >> 16) & 255), g = ch((n >> 8) & 255), b = ch(n & 255);
   return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`;
 }
+
+/**
+ * V1.2 : maillot du club (face), aux couleurs et au numéro du joueur.
+ * pattern : 'plain' | 'stripes' | 'sash' | 'hoops' (dérivé de l'identifiant du club).
+ */
+export function jerseySvg(colors = ['#1d3c8f', '#ffd23f'], number = '', { pattern = 'plain', size = 90, id = 'js' } = {}) {
+  const [c1, c2] = colors;
+  const body = 'M30 8 L44 4 Q60 14 76 4 L90 8 L112 26 L100 46 L90 40 L90 116 L30 116 L30 40 L20 46 L8 26Z';
+  const pat = {
+    stripes: [42, 60, 78].map((x) => `<rect x="${x - 5}" y="0" width="10" height="120" fill="${c2}" opacity="0.9"/>`).join(''),
+    sash: `<path d="M20 20 L44 4 L104 110 L80 120Z" fill="${c2}" opacity="0.9"/>`,
+    hoops: [40, 64, 88].map((y) => `<rect x="0" y="${y}" width="120" height="11" fill="${c2}" opacity="0.9"/>`).join(''),
+    plain: `<path d="M8 26 L20 46 L30 40 L30 30Z M112 26 L100 46 L90 40 L90 30Z" fill="${c2}" opacity="0.85"/>`,
+  }[pattern] || '';
+  return `<svg class="jersey" viewBox="0 0 120 120" width="${size}" height="${size}" aria-hidden="true">
+    <defs><clipPath id="${id}-c"><path d="${body}"/></clipPath>
+    <linearGradient id="${id}-g" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="${shade(c1, 0.12)}"/><stop offset="1" stop-color="${shade(c1, -0.2)}"/></linearGradient></defs>
+    <path d="${body}" fill="url(#${id}-g)"/>
+    <g clip-path="url(#${id}-c)">${pat}<path d="M0 0 L120 120" stroke="#fff" stroke-opacity="0.08" stroke-width="30"/></g>
+    <path d="M44 4 Q60 18 76 4" fill="none" stroke="${c2}" stroke-width="4"/>
+    <path d="${body}" fill="none" stroke="rgba(0,0,0,0.35)" stroke-width="2"/>
+    <text x="60" y="84" text-anchor="middle" font-size="34" font-weight="900" font-style="italic" fill="${pattern === 'plain' ? c2 : '#ffffff'}" stroke="rgba(0,0,0,0.35)" stroke-width="1" font-family="system-ui,sans-serif">${esc(number)}</text>
+  </svg>`;
+}
+
+/** Motif de maillot d'un club, stable (dérivé de son identifiant). */
+export function kitPattern(id = '') {
+  let h = 0;
+  for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return ['plain', 'stripes', 'sash', 'hoops'][h % 4];
+}
+
+/**
+ * V1.2 : grandes illustrations de tuiles (stade de nuit, vestiaire, centre
+ * d'entraînement, salle vidéo), plus riches que les bandeaux de la V1.
+ */
+export function tileArt(kind, colors = ['#1d3c8f', '#ffd23f'], label = '') {
+  if (kind === 'video') {
+    const [c1, c2] = colors;
+    return `<svg viewBox="0 0 400 240" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <rect width="400" height="240" fill="#0b1226"/>
+      <rect x="40" y="26" width="320" height="150" rx="6" fill="#13306b"/><rect x="50" y="36" width="300" height="130" rx="4" fill="#1f7a4a"/>
+      <path d="M200 36 V166 M50 101 H350" stroke="#e6f4ea" stroke-opacity="0.5" stroke-width="2"/><circle cx="200" cy="101" r="22" fill="none" stroke="#e6f4ea" stroke-opacity="0.5" stroke-width="2"/>
+      ${[[120, 80, c1], [150, 120, c1], [240, 70, '#ff8a5c'], [270, 130, '#ff8a5c'], [180, 95, c2]].map(([x, y, c]) => `<circle cx="${x}" cy="${y}" r="7" fill="${c}" stroke="#fff" stroke-width="1.5"/>`).join('')}
+      <path d="M150 120 Q190 100 236 72" stroke="#ffd23f" stroke-width="3" fill="none" stroke-dasharray="6 5"/>
+      <rect x="0" y="190" width="400" height="50" fill="#070d1c"/>
+      ${Array.from({ length: 6 }, (_, i) => `<rect x="${30 + i * 62}" y="200" width="46" height="26" rx="6" fill="#18233f"/>`).join('')}
+    </svg>`;
+  }
+  return sceneSvg(kind, { colors, label });
+}
