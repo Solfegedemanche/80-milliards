@@ -152,7 +152,7 @@ Toucher un partenaire, un adversaire ou une zone du terrain ouvre un menu d'ordr
 
 - **V0 jouable** : `foot/v0/`, en ligne sur https://80milliards.com/foot/v0/.
 - **Branche de développement** : commit V0 `92f5a3c` ; fusion V0 `713f852`.
-- **Retour arrière complet de la V0.1** : `git revert -m 1 <commit de fusion V0.1>`.
+- **Retour arrière complet de la V0.1** : `git revert -m 1 33fd987` (commit de fusion V0.1 sur `main`, à pousser aussi sur `gh-pages`).
 
 ## 9. Limites connues
 
