@@ -1,18 +1,21 @@
-# Couloir gauche — prototype V0.2 du moteur de match
+# Couloir gauche — V1 : carrière, tous les postes, détection
 
-Premier jalon d’un RPG de carrière footballistique **original** : un moteur de
-match 2D simulé en continu, dans lequel le joueur incarne **uniquement le
-latéral gauche** de l’Étoile de Mirevent (club fictif).
+RPG de carrière footballistique **original**. Chaque joueur construit sa propre
+histoire, quel que soit son poste : création du personnage à 15 ou 16 ans,
+journée de détection (ateliers, lecture du jeu, match), propositions de centres
+de formation fictifs, choix libre et sauvegarde.
 
-Ce n’est ni un jeu de gestion ni un jeu d’action au joystick : le joueur vit le
-match à hauteur de footballeur. Il règle sa posture, son marquage, demande le
-ballon, et prend des décisions lorsque le moteur fait naître une situation de
-jeu dans son couloir. Ses choix ont des conséquences réelles dans la simulation.
+Le moteur de match 2D des V0 à V0.2 est conservé : il fait désormais vivre
+**les huit familles de postes** (gardien, défenseur central, latéral, milieu
+défensif, relayeur, milieu offensif, ailier, avant-centre), chacune avec ses
+propres situations, décisions, statistiques et critères d’évaluation.
 
-> Hors périmètre : mode carrière, transferts, menus complexes, fonctionnalités
-> annexes. Les V0.1 et V0.2 sont consacrées exclusivement à l’expérience de
-> match (voir `docs/BILAN-V0.1.md` et `docs/BILAN-V0.2.md`). Les versions
-> précédentes restent jouables telles quelles : `foot/v0/` et `foot/v01/`.
+> Modes : **Carrière libre** (prioritaire, complète jusqu’à la signature) et
+> **Histoires** (architecture prête ; prologue de Noé Varenne jouable, chapitre
+> des huit semaines annoncé). Saisons, contrats professionnels, transferts et
+> progression pluriannuelle : versions suivantes. Bilan et limites :
+> `docs/BILAN-V1.md`. Versions précédentes archivées et jouables :
+> `foot/v0/`, `foot/v01/`, `foot/v02/`.
 
 ## Lancer le prototype
 
@@ -31,7 +34,34 @@ archivée sous `/foot/v0/`.
 
 Navigateurs : Chrome, Edge, Firefox, Safari récents (ES2020, Canvas 2D).
 
-## Jouer
+## Carrière libre (V1)
+
+1. **Création** (6 écrans courts) : prénom, nom, nationalité, âge (15 : plus de
+   marge ; 16 : un peu plus prêt) ; teint, coiffure, taille, pied fort ; poste
+   (10 postes sur un terrain tactile) ; profil de jeu (3 archétypes par poste) ;
+   aptitudes à **somme nulle** (chaque cran gagné est pris ailleurs) ; fiche
+   récapitulative avec points forts et faibles.
+2. **Journée de détection**, sur le terrain d’entraînement :
+   - *ateliers techniques* (2 exercices × 2 répétitions) joués dans le vrai
+     moteur, adaptés au poste (centres et relance du gardien, duel et relance du
+     central, finition, jeu dos au but, débordement, dernière passe…) ;
+   - *lecture du jeu* (2 situations × 2) : l’action se construit, ralentit, vous
+     choisissez ; la situation est ensuite **rejouée avec chaque option** sur
+     plusieurs suites aléatoires, et votre lecture est jugée sur les
+     conséquences réelles (pas de bonne réponse écrite à l’avance) ;
+   - *match de détection* (2×10′, Temps forts) à votre poste, entre deux
+     sélections fictives.
+   Chaque épreuve peut être **jouée ou simulée** ; la simulation utilise
+   l’instinct du joueur (ses attributs), sans pénalité artificielle.
+3. **Espace recrutement** : rapport d’observation (technique, lecture, physique,
+   mental, maîtrise du poste, potentiel) puis propositions de six centres
+   fictifs, chacun avec sa grille, ses besoins, sa philosophie, son niveau de
+   formation, sa compétition et le temps de jeu envisagé. Pas de note unique :
+   un gardien brillant dans une défaite peut signer au centre le plus coté.
+4. **Signature** dans le centre choisi ; la carrière est sauvegardée sur
+   l’appareil (reprise à chaque étape, y compris au milieu de la détection).
+
+## Jouer un match
 
 1. **Avant-match** : choisir l’adversaire (trois styles de jeu différents), lire
    les consignes du coach (posture et marquage recommandés, vis-à-vis direct),
@@ -149,14 +179,18 @@ foot/
   src/engine/                 moteur : physique, actions, règles, tactique, IA, match
   src/control/                contrôleurs (IA, humain), situations, demande de ballon, ordres tactiles
   src/diagnostics/            détection des immobilisations anormales
-  src/rating/                 évaluation individuelle
+  src/roles/                  V1 : familles de postes, repère « côté », intentions et situations par poste, consignes
+  src/rating/                 évaluation individuelle (latéral : evaluator.js ; autres postes : role-evaluator.js, norms.js)
   src/commentary/             commentaire en français
   src/game/                   session, rythme du match, présentation différée (presenter.js)
-  src/ui/                     rendu Canvas et application
+  src/career/                 V1 : création (player), ateliers (drills), détection, centres, recrutement, sauvegarde, carrière
+  src/stories/                V1 : histoires (Noé Varenne)
+  src/ui/                     rendu Canvas, match (app.js), carrière (career-ui.js), illustrations (art.js)
   tests/                      tests automatisés
   tools/                      serveur statique, calibrage, débogage, fumée
   docs/ARCHITECTURE.md        documentation technique détaillée
   docs/BILAN-V0.1.md          bilan des corrections et mesures de la V0.1
   docs/BILAN-V0.2.md          bilan de la V0.2 (lisibilité des décisions)
-  v0/, v01/                   sauvegardes jouables de la V0 et de la V0.1
+  docs/BILAN-V1.md            bilan de la V1 (carrière, postes, détection) et limites
+  v0/, v01/, v02/             sauvegardes jouables de la V0, de la V0.1 et de la V0.2
 ```

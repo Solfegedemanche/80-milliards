@@ -11,7 +11,7 @@ export const ATTRS = [
 ];
 
 // Profils moyens par rôle (avant ajustement au niveau de l'équipe).
-const PROFILES = {
+export const PROFILES = {
   GK: { pace: 45, accel: 50, stamina: 55, strength: 65, passing: 50, vision: 45, technique: 45, dribbling: 25, finishing: 15, crossing: 20, heading: 30, tackling: 20, marking: 20, positioning: 68, decisions: 65, composure: 65, aggression: 35, workRate: 50, reflexes: 72, handling: 70, diving: 70, kicking: 66 },
   CB: { pace: 62, accel: 58, stamina: 68, strength: 76, passing: 60, vision: 50, technique: 55, dribbling: 45, finishing: 30, crossing: 35, heading: 74, tackling: 74, marking: 74, positioning: 72, decisions: 66, composure: 64, aggression: 60, workRate: 66, reflexes: 10, handling: 10, diving: 10, kicking: 50 },
   FB: { pace: 76, accel: 74, stamina: 78, strength: 62, passing: 64, vision: 56, technique: 62, dribbling: 62, finishing: 38, crossing: 68, heading: 58, tackling: 68, marking: 66, positioning: 64, decisions: 63, composure: 60, aggression: 55, workRate: 76, reflexes: 10, handling: 10, diving: 10, kicking: 50 },

@@ -17,6 +17,8 @@ import { offBallPlan } from '../engine/ai/offball.js';
 import { listOptions, chooseOption } from '../engine/ai/onball.js';
 import { attemptTackle } from '../engine/actions.js';
 import { shapeTarget, directOpponent } from '../engine/tactics.js';
+import { ROLE_INTENTS, roleIntentPlan } from '../roles/intents.js';
+import { sv, sideWorld } from '../roles/roles.js';
 
 const clampPitch = (p) => ({ x: clamp(p.x, 0.5, PITCH.L - 0.5), y: clamp(p.y, 0.5, PITCH.W - 0.5) });
 
@@ -44,6 +46,7 @@ export const INTENTS = {
   tacticalFoul: { label: 'Faute tactique', tag: 'risky' },
   giveandgo: { label: 'Une-deux', tag: 'offensive' },
   goto: { label: 'Déplacement ordonné', tag: 'safe' },
+  ...ROLE_INTENTS,
 };
 
 /**
@@ -58,7 +61,11 @@ export function intentPlan(match, p, it) {
   const carrier = ball.owner;
   const oppCarrier = carrier && carrier.team !== team ? carrier : null;
   const ownCarrier = carrier && carrier.team === team ? carrier : null;
-  const T = (u, v) => clampPitch(toWorld(dir, { x: u, y: v }));
+  // V1 : les cibles « de couloir » sont écrites pour le côté gauche et
+  // retournées pour un joueur du côté droit (T) ; TR reste en repère brut.
+  const T = (u, v) => clampPitch(sideWorld(p, u, v));
+  const TR = (u, v) => clampPitch(toWorld(dir, { x: u, y: v }));
+  const SV = (y) => sv(p, y);
 
   switch (it.kind) {
     case 'lunge': {
@@ -108,11 +115,11 @@ export function intentPlan(match, p, it) {
       // Appel de balle : se démarquer vers l'espace libre choisi au moment de l'appel.
       if (it.point) return { target: clampPitch(it.point), pace: dist(p.pos, it.point) > 3 ? 'sprint' : 'run', mode: 'call' };
       const pu = uOf(dir, p.pos.x);
-      return { target: T(Math.min(Math.max(pu + 6, cu - 4), offU), clamp(vOf(dir, p.pos.y), 3, 14)), pace: 'sprint', mode: 'call' };
+      return { target: T(Math.min(Math.max(pu + 6, cu - 4), offU), clamp(SV(p.pos.y), 3, 14)), pace: 'sprint', mode: 'call' };
     }
     case 'support': {
       if (!ownCarrier) return null;
-      const cu = uOf(dir, ownCarrier.pos.x), cv = vOf(dir, ownCarrier.pos.y);
+      const cu = uOf(dir, ownCarrier.pos.x), cv = SV(ownCarrier.pos.y);
       return { target: T(Math.max(cu - 10, 8), clamp(cv - 4, 6, 26)), pace: 'run', mode: 'support' };
     }
     case 'recover': {
@@ -137,14 +144,14 @@ export function intentPlan(match, p, it) {
         // Entre le ballon et l'adversaire, légèrement côté but.
         const bu = uOf(dir, ball.x), bv = vOf(dir, ball.y);
         const k = 0.3;
-        return { target: T(ou + (bu - ou) * k - 1.5, ov + (bv - ov) * k), pace: 'sprint', mode: 'cutlane' };
+        return { target: TR(ou + (bu - ou) * k - 1.5, ov + (bv - ov) * k), pace: 'sprint', mode: 'cutlane' };
       }
       // Coller à l'attaquant, côté but.
-      return { target: T(ou - 1.3, ov + (34 - ov) * 0.08), pace: 'sprint', mode: it.kind };
+      return { target: TR(ou - 1.3, ov + (34 - ov) * 0.08), pace: 'sprint', mode: it.kind };
     }
     case 'holdline': {
       const z = shapeTarget(match, p, { forceDefense: true });
-      return { target: T(team.tac.lineU, vOf(dir, z.y)), pace: 'run', mode: 'holdline' };
+      return { target: TR(team.tac.lineU, vOf(dir, z.y)), pace: 'run', mode: 'holdline' };
     }
     case 'boxrun': {
       if (match.possession !== team.index || oppCarrier) return null;
@@ -158,7 +165,7 @@ export function intentPlan(match, p, it) {
       if (match.possession !== team.index || oppCarrier) return null;
       const offU = team.tac.offsideU - 0.6;
       const from = it.from || p.pos;
-      const fu = uOf(dir, from.x), fv = vOf(dir, from.y);
+      const fu = uOf(dir, from.x), fv = SV(from.y);
       return { target: T(Math.min(fu + 13, offU), clamp(fv + 3, 4, 30)), pace: 'sprint', mode: 'giveandgo' };
     }
     case 'split': {
@@ -166,7 +173,7 @@ export function intentPlan(match, p, it) {
       const c = oppCarrier, o = it.target;
       if (!c || !o || o.sentOff) return null;
       const mid = { x: (c.pos.x + o.pos.x) / 2, y: (c.pos.y + o.pos.y) / 2 };
-      const t = T(uOf(dir, mid.x) - 3, vOf(dir, mid.y));
+      const t = TR(uOf(dir, mid.x) - 3, vOf(dir, mid.y));
       return { target: t, pace: dist(p.pos, t) > 2 ? 'sprint' : 'run', mode: 'split' };
     }
     case 'harass': {
@@ -202,7 +209,7 @@ export function intentPlan(match, p, it) {
     case 'counterReady':
       return { target: T(Math.max(36, uOf(dir, p.pos.x)), 9), pace: 'jog', mode: 'counterReady' };
     default:
-      return null;
+      return roleIntentPlan(match, p, it);
   }
 }
 

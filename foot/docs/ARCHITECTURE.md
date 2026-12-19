@@ -392,3 +392,48 @@ correspondante est montrée.
 - toute décision est atteinte à ≤ ×1,4, et à ≤ ×4,5 dans la seconde et demie
   réelle qui précède ;
 - la durée d’un 2×45′ en Temps forts reste raisonnable.
+
+## 11. V1 — carrière et tous les postes
+
+Principe : le moteur reste inchangé dans sa structure (contrôleurs, situations,
+évaluation) ; la V1 ajoute des **couches de données et de règles par poste**
+et une **couche carrière** sans état caché.
+
+### Postes (`roles/`)
+- `roles.js` : familles, postes de création → (famille, système, créneau),
+  repère « côté » (`sv`, `sideWorld`) : une situation de couloir est écrite pour
+  la gauche et retournée pour la droite (v' = 68 − v).
+- `intents.js` : intentions propres aux postes (gardien, central, milieux,
+  attaque) → plan {cible, allure, mode} pour `HumanController`. Actions
+  explicites (duel au pied du gardien, poings, ordre de ligne) uniquement hors
+  aperçu.
+- `packs.js` : par famille, `detect` (situation à proposer), `anticipate`
+  (approche pour le ralenti V0.2) et `onBallPicks` (choix balle au pied).
+  Le latéral utilise toujours le code V0.2 de `control/situations.js`.
+- `briefing.js` : vis-à-vis et consignes par famille et style adverse.
+
+### Évaluation
+`rating/role-evaluator.js` (axes par famille, normes dans `rating/norms.js`,
+calibrage `tools/calibrate-roles.mjs`) ; `rating/evaluator.js` pour le latéral.
+Les deux exposent `report().axes`, utilisé par l’interface.
+
+### Carrière (`career/`) — données pures, sérialisables
+- `player.js` : profil → attributs (profil type du poste − 12, âge, archétype,
+  taille, aptitudes), niveau, forces/faiblesses, validation.
+- `drills.js` : `DrillRun` (mise en scène d’un atelier dans un vrai `Match`,
+  états build → decision → after → done), juges, `evaluateOptions`
+  (contrefactuel : même graine jusqu’à la décision, RNG réinitialisé par suite),
+  `readingScore`.
+- `detection.js` : plan de la journée, enregistrement des épreuves, simulation
+  à l’instinct, configuration et résumé du match.
+- `academies.js`, `recruitment.js` : rapport d’observation et propositions.
+- `save.js` : `couloir-gauche.v1.save`, versionnée, stockage injectable.
+- `career.js` : transitions création → détection → propositions → signature.
+- `stories/index.js` : histoires = chapitres déclaratifs (match configuré,
+  scène…) ; seul le prologue est branché.
+
+### Interface
+`ui/career-ui.js` (écrans), `ui/art.js` (portrait, écussons, décors SVG),
+`ui/app.js` (match ; `startMatch(cfg)` accepte un club, un créneau, un joueur et
+un rappel de fin). `PitchRenderer.setWindow(u0, u1)` zoome sur la zone d’un
+atelier.

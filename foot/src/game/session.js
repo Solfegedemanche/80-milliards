@@ -1,16 +1,17 @@
 // Assemblage d'une partie : match + joueur incarné + situations + évaluation
 // + commentaire. Utilisé par l'interface comme par les tests (mode headless).
 //
-// Pour incarner un autre poste plus tard, il suffit de changer `slot`
-// (et de fournir les situations adaptées) : le moteur ne connaît que des
-// contrôleurs.
+// V1 : n'importe quel poste peut être incarné (`slot`) ; les situations, les
+// consignes et l'évaluation sont alors celles du poste (roles/). Le moteur ne
+// connaît que des contrôleurs.
 import { Match } from '../engine/match.js';
 import { getClub } from '../data/teams.js';
-import { coachBriefing } from '../tactics/instructions.js';
-import { directOpponent } from '../engine/tactics.js';
 import { HumanController } from '../control/human-controller.js';
 import { SituationDirector } from '../control/situations.js';
 import { PlayerEvaluator } from '../rating/evaluator.js';
+import { RoleEvaluator } from '../rating/role-evaluator.js';
+import { familyOf, sideWord } from '../roles/roles.js';
+import { rivalOf, roleBriefing } from '../roles/briefing.js';
 import { createCommentary } from '../commentary/fr.js';
 import { requestBall, trackCallOutcomes } from '../control/call.js';
 
@@ -27,21 +28,31 @@ export const HUMAN_SLOT = 'LB';
  *  headless   : résolution automatique des décisions (tests)
  *  hints      : afficher les aides à la décision (risque, consignes, instinct)
  *  onLine     : rappel du commentaire
+ *  V1 :
+ *  homeClub   : définition du club du joueur (par défaut Étoile de Mirevent)
+ *  awayClub   : définition du club adverse (sinon `opponent`)
+ *  slot       : créneau incarné (par défaut LB)
+ *  player     : joueur créé {name, number, attrs} placé sur ce créneau
  */
-export function createSession({ opponent = 'sablecourt', seed = 1, halfLength = 900, level = 'key', timeLimit = 8, headless = false, hints = true, onLine } = {}) {
+export function createSession({ opponent = 'sablecourt', seed = 1, halfLength = 900, level = 'key', timeLimit = 8, headless = false, hints = true, onLine,
+  homeClub = null, awayClub = null, slot = HUMAN_SLOT, player = null } = {}) {
   const controller = new HumanController();
-  const home = getClub(HUMAN_CLUB), away = getClub(opponent);
-  const match = new Match({ home, away, seed, halfLength, controllers: { [`${HUMAN_SLOT}:H`]: controller } });
-  const human = match.teams[0].players.find((p) => p.slot.id === HUMAN_SLOT);
-  const rival = directOpponent(match, human);
-  const coach = coachBriefing(away, rival ? rival.name : 'leur ailier');
+  let home = homeClub || getClub(HUMAN_CLUB);
+  const away = awayClub || getClub(opponent);
+  if (player) home = { ...home, overrides: { ...(home.overrides || {}), [slot]: { name: player.name, number: player.number, attrs: { ...player.attrs } } } };
+  const match = new Match({ home, away, seed, halfLength, controllers: { [`${slot}:H`]: controller } });
+  const human = match.teams[0].players.find((p) => p.slot.id === slot);
+  if (!human) throw new Error(`Poste absent du système ${home.formation} : ${slot}`);
+  const family = familyOf(human);
+  const rival = rivalOf(match, human);
+  const coach = roleBriefing(family, away, rival ? rival.name : family === 'FB' ? 'leur ailier' : 'leur joueur clé', sideWord(human));
   human.mentality = coach.mentality;
   human.tightMarking = coach.tightMarking;
   const director = new SituationDirector(match, human, { level, coach, headless, timeLimit, hints });
-  const evaluator = new PlayerEvaluator(match, human, { coach });
+  const evaluator = family === 'FB' ? new PlayerEvaluator(match, human, { coach }) : new RoleEvaluator(match, human, { coach });
   trackCallOutcomes(match);
   const commentary = createCommentary(match, { humanId: human.id, onLine });
-  return { match, human, rival, coach, director, evaluator, commentary, controller };
+  return { match, human, rival, coach, director, evaluator, commentary, controller, family };
 }
 
 /** Demande de ballon du joueur incarné : appel dans le couloir pendant ~3,5 s. */

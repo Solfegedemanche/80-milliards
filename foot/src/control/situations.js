@@ -16,12 +16,14 @@
 // option nettement dominée n'est pas proposée ; une situation dont la
 // réponse est évidente est jouée à l'instinct plutôt que d'interrompre.
 import { PITCH } from '../core/constants.js';
-import { uOf, vOf, toWorld } from '../core/frame.js';
+import { uOf, vOf } from '../core/frame.js';
 import { clamp, dist } from '../core/vec.js';
 import { executeOption } from '../engine/ai/onball.js';
 import { directOpponent } from '../engine/tactics.js';
 import { pressureAt, threat } from '../engine/analysis.js';
 import { intentPlan, instinctOption, INTENTS } from './human-controller.js';
+import { familyOf, sv, sideWorld, sideWord, otherSideWord } from '../roles/roles.js';
+import { PACKS, PACK_FAMILY } from '../roles/packs.js';
 
 /**
  * Niveaux de fréquence. Intervalles en minutes de match (indépendants de la durée simulée).
@@ -39,6 +41,7 @@ export const FAMILY = {
   DUEL_1V1: 'Défense', TWO_V_ONE: 'Défense', PRESS_TRIGGER: 'Défense', DEPTH: 'Défense', FAR_SIDE_CROSS: 'Défense', LAST_DEFENDER: 'Défense',
   TRANSITION: 'Transition', COUNTER: 'Transition',
   OVERLAP: 'Attaque', BOX_RUN: 'Attaque', ON_BALL: 'Ballon',
+  ...PACK_FAMILY,
 };
 
 const pct = (x) => `${Math.round(clamp(x, 0, 1) * 100)} %`;
@@ -58,6 +61,9 @@ export class SituationDirector {
   constructor(match, player, { level = 'key', coach = null, headless = false, timeLimit = 8, hints = true } = {}) {
     this.match = match;
     this.p = player;
+    // V1 : situations propres au poste (le latéral garde les siennes, retournées à droite).
+    this.family = familyOf(player);
+    this.pack = PACKS[this.family] || null;
     this.level = level;
     this.coach = coach;
     this.headless = headless;
@@ -165,9 +171,10 @@ export class SituationDirector {
   }
 
   detect() {
+    if (this.pack) return this.pack.detect(this);
     const m = this.match, p = this.p, team = p.team, dir = team.dir;
     const ball = m.ball, now = m.time;
-    const U = (q) => uOf(dir, q.x), V = (q) => vOf(dir, q.y);
+    const U = (q) => uOf(dir, q.x), V = (q) => sv(p, q.y);
     const pu = U(p.pos), pv = V(p.pos);
     const c = ball.owner;
     if (p.stunUntil > now) return null;
@@ -258,11 +265,17 @@ export class SituationDirector {
     const ready = (...types) => types.some((t) => now - (this.lastByType[t] ?? -1e9) >= L.typeGap * spm - margin);
     // Facteur d'enjeu : 0 si l'impact estimé reste loin du seuil d'interruption.
     const stake = (impact) => clamp((impact - L.impact * 0.75) / (L.impact * 0.25 + 1e-9), 0, 1);
-    const U = (q) => uOf(dir, q.x), V = (q) => vOf(dir, q.y);
+    const U = (q) => uOf(dir, q.x), V = (q) => sv(p, q.y);
     const ball = m.ball, c = ball.owner;
     const pu = U(p.pos), pv = V(p.pos);
     let best = NONE;
     const offer = (tension, type, actors) => { if (tension > best.tension) best = { tension: clamp(tension, 0, 1), type, actors: actors.filter(Boolean), ball: true }; };
+    if (this.pack) {
+      const f = ball.flight;
+      if (!c && f && f.intended === p && ready('ON_BALL')) offer(0.55, 'ON_BALL', [p, ball.lastTouch]);
+      if (this.pack.anticipate && !ball.inHands) this.pack.anticipate(this, { ready, stake, offer });
+      return best;
+    }
 
     if (!c) {
       // Ballon en l'air ou en mouvement vers moi (passe pour moi) ou vers un adversaire de mon couloir.
@@ -374,7 +387,7 @@ export class SituationDirector {
     const pWin = clamp(0.56 + (p.attrs.tackling - c.attrs.dribbling) * 0.006 + (fresh ? 0.16 : 0) - (ctx.tired ? 0.05 : 0), 0.15, 0.9);
     const helper = p.team.outfield.filter((q) => q !== p).sort((a, b) => dist(a.pos, c.pos) - dist(b.pos, c.pos))[0];
     const helpNear = helper && dist(helper.pos, c.pos) < 12 && uOf(dir, helper.pos.x) < uOf(dir, c.pos.x);
-    const cv = vOf(dir, c.pos.y);
+    const cv = sv(p, c.pos.y);
     const fast = c.attrs.pace - p.attrs.pace;
     const table = { cover: { jockey: 1, shepherd: 1, lunge: -1 }, balance: { jockey: 0.5, shepherd: 0.5 }, support: { lunge: 0.5 } };
     const options = [
@@ -432,7 +445,7 @@ export class SituationDirector {
     const opp = p.team.opponent.active;
     const dir = p.team.dir;
     // Espace réel dans le couloir et dans le demi-espace devant le porteur.
-    const free = (u, v) => Math.min(...opp.map((o) => dist(o.pos, toWorld(dir, { x: u, y: v }))));
+    const free = (u, v) => Math.min(...opp.map((o) => dist(o.pos, sideWorld(p, u, v))));
     const cu = uOf(dir, c.pos.x);
     const wide = free(cu + 9, 4), inside = free(cu + 8, 20);
     const options = [
@@ -443,7 +456,7 @@ export class SituationDirector {
     const m = p.mentality || 'equilibre';
     const def = ctx.tired ? 'support' : m === 'offensif' ? (inside > wide + 3 ? 'underlap' : 'overlap') : m === 'prudent' ? 'support' : wide > 8 ? 'overlap' : 'support';
     const impact = clamp(threat(cu + 9, 10) * 3 + 0.3 + (ctx.chase ? 0.25 : 0), 0, 1);
-    return { type: 'OVERLAP', key, title: 'L’équipe s’installe à gauche', text: `${c.name} a le ballon dans votre couloir.`, options, defaultId: def, focus: c, impact, ctx };
+    return { type: 'OVERLAP', key, title: `L’équipe s’installe à ${sideWord(p)}`, text: `${c.name} a le ballon dans votre couloir.`, options, defaultId: def, focus: c, impact, ctx };
   }
 
   buildBoxRun(c, key) {
@@ -455,7 +468,7 @@ export class SituationDirector {
       this.mkOption('support', { label: 'Rester en couverture', desc: 'Garder l’équilibre en cas de contre.', risk: 0.1, duration: 4 }, table, ctx),
     ];
     const def = ctx.chase ? 'boxrun' : this.p.mentality === 'offensif' ? 'boxrun' : 'edge';
-    return { type: 'BOX_RUN', key, title: 'Centre de l’autre côté', text: `${c.name} va centrer depuis la droite.`, options, defaultId: def, focus: c, impact: 0.36 + (ctx.late && ctx.diff <= 0 ? 0.25 : 0), ctx };
+    return { type: 'BOX_RUN', key, title: 'Centre de l’autre côté', text: `${c.name} va centrer depuis la ${otherSideWord(this.p)}.`, options, defaultId: def, focus: c, impact: 0.36 + (ctx.late && ctx.diff <= 0 ? 0.25 : 0), ctx };
   }
 
   buildCounter(c) {
@@ -503,7 +516,7 @@ export class SituationDirector {
     const opp = directOpponent(this.match, p);
     const table = { cover: { farpost: 1, counterReady: -1 }, balance: { counterReady: -1 }, support: {} };
     const dir = p.team.dir;
-    const farPostThreat = p.team.opponent.active.filter((o) => uOf(dir, o.pos.x) < 14 && vOf(dir, o.pos.y) < 34 && vOf(dir, o.pos.y) > 18).length;
+    const farPostThreat = p.team.opponent.active.filter((o) => uOf(dir, o.pos.x) < 14 && sv(p, o.pos.y) < 34 && sv(p, o.pos.y) > 18).length;
     const options = [this.mkOption('farpost', { label: 'Fermer le second poteau', desc: farPostThreat ? `${farPostThreat} attaquant(s) au second poteau.` : 'Personne au second poteau pour l’instant.', risk: 0.2, duration: 4 }, table, ctx)];
     if (opp) options.push(this.mkOption('stayWinger', { label: `Rester sur ${short(opp)}`, desc: 'Garder votre vis-à-vis, au risque de laisser le second poteau.', risk: farPostThreat ? 0.45 : 0.25, duration: 4 }, table, ctx, opp));
     if (!ctx.protect) options.push(this.mkOption('counterReady', { label: 'Rester haut pour le contre', desc: 'Pari offensif : solution immédiate si on récupère.', risk: 0.6, duration: 4 }, table, ctx));
@@ -529,17 +542,19 @@ export class SituationDirector {
 
   buildOnBall(match, p, opts) {
     const dir = p.team.dir;
-    const u0 = uOf(dir, p.pos.x), v0 = vOf(dir, p.pos.y);
+    const u0 = uOf(dir, p.pos.x), v0 = sv(p, p.pos.y);
     const ctx = this.context();
     const press = pressureAt(p.pos, p.team.opponent.active);
     const inst = instinctOption(match, p, opts);
     const passes = opts.filter((o) => o.type === 'pass');
-    const pick = [];
+    let pick = [];
     const add = (o, label) => { if (o && !pick.some((x) => x.o === o)) pick.push({ o, label }); };
+    if (this.pack?.onBallPicks) pick = this.pack.onBallPicks(this, opts, inst);
+    else {
     add(passes.slice().sort((a, b) => b.pSuccess - a.pSuccess || b.value - a.value)[0]);
     add(passes.filter((o) => uOf(dir, o.point.x) - u0 > 8 && o.pSuccess > 0.3).sort((a, b) => b.value - a.value)[0]);
     // Renversement vers l'autre côté.
-    add(passes.filter((o) => vOf(dir, o.point.y) > 44 && o.kind === 'lofted' && o.pSuccess > 0.45).sort((a, b) => b.value - a.value)[0], 'Renverser le jeu');
+    add(passes.filter((o) => sv(p, o.point.y) > 44 && o.kind === 'lofted' && o.pSuccess > 0.45).sort((a, b) => b.value - a.value)[0], 'Renverser le jeu');
     // Une-deux : passe courte à un partenaire proche quand un adversaire barre la route.
     const blocker = p.team.opponent.active.some((o) => dist(o.pos, p.pos) < 6 && uOf(dir, o.pos.x) > u0);
     const g2 = blocker && passes.filter((o) => o.kind === 'ground' && dist(o.target.pos, p.pos) < 14 && o.pSuccess > 0.7 && uOf(dir, o.target.pos.x) > u0 - 4).sort((a, b) => b.pSuccess - a.pSuccess)[0];
@@ -549,7 +564,9 @@ export class SituationDirector {
     add(opts.filter((o) => o.type === 'takeon' || (o.type === 'dribble' && o.pSuccess > 0.6)).sort((a, b) => b.value - a.value)[0]);
     add(opts.find((o) => o.type === 'clear'));
     if (inst) add(inst);
+    }
     // Pas de choix évident : on écarte les options nettement dominées.
+    if (!pick.length) return null;
     const best = Math.max(...pick.map(({ o }) => o.value));
     const window = Math.max(0.012, Math.abs(best) * 0.45);
     let kept = pick.filter(({ o }) => o.value >= best - window || o === inst);
@@ -567,7 +584,7 @@ export class SituationDirector {
       if (ctx.protect) coach += tag === 'safe' ? 0.5 : -0.5;
       if (ctx.chase) coach += offensive ? 0.5 : -0.25;
       const arrows = o.point ? [{ from: { ...p.pos }, to: { ...o.point }, color: tag === 'risky' ? '#ff9b6b' : '#ffe27a', dash: o.type === 'dribble' || o.type === 'takeon' ? [4, 4] : null }] : [];
-      if (o.giveAndGo) arrows.push({ from: { ...p.pos }, to: toWorld(dir, { x: Math.min(u0 + 13, p.team.tac.offsideU - 0.6), y: clamp(v0 + 3, 4, 30) }), color: '#7cf0c5', dash: [5, 5] });
+      if (o.giveAndGo) arrows.push({ from: { ...p.pos }, to: sideWorld(p, Math.min(u0 + 13, p.team.tac.offsideU - 0.6), clamp(v0 + 3, 4, 30)), color: '#7cf0c5', dash: [5, 5] });
       const rings = o.target ? [{ at: { ...o.target.pos }, color: '#ffe27a' }] : [];
       const est = o.type === 'shoot' ? this.read(o.xg, i + 7) : this.read(o.pSuccess ?? 1, i + 7);
       const desc = o.type === 'shoot' ? `Probabilité de but estimée ${pct(est)}.` : `Réussite estimée ${pct(est)}.${o.giveAndGo ? ' Puis appel dans le dos.' : ''}`;
@@ -576,7 +593,7 @@ export class SituationDirector {
     const defIdx = kept.findIndex((x) => x.o === inst);
     const impact = clamp(Math.max(...kept.map(({ o }) => Math.abs(o.value))) * 8 + (u0 > 60 ? 0.2 : 0) + (press > 0.5 ? 0.15 : 0) + (ctx.late && Math.abs(ctx.diff) <= 1 ? 0.15 : 0), 0, 1);
     return {
-      type: 'ON_BALL', key: 'ob' + match.time.toFixed(1), title: 'Ballon dans les pieds',
+      type: 'ON_BALL', key: 'ob' + match.time.toFixed(1), title: this.pack?.onBallTitle || 'Ballon dans les pieds',
       text: press > 0.45 ? 'Vous êtes pressé : décidez vite.' : 'Vous avez un peu de temps.',
       options, defaultId: defIdx >= 0 ? options[defIdx].id : options[0].id, focus: p, impact, ctx,
     };
@@ -693,10 +710,20 @@ export class SituationDirector {
         break;
       case 'offside':
         if (opp) verdict = [true, 'Hors-jeu signalé : la ligne a tenu.'];
+        else if (mine) verdict = [false, 'Hors-jeu : appel trop tôt.'];
+        break;
+      case 'save':
+        if (mine) verdict = [true, e.caught ? 'Arrêt, ballon capté.' : 'Arrêt !'];
+        break;
+      case 'smother':
+        if (mine) verdict = e.won ? [true, 'Sortie dans les pieds réussie.'] : [false, 'Sortie manquée : le but est ouvert.'];
         break;
       case 'clearance':
       case 'header':
-        if (mine && defensive) verdict = [true, 'Ballon dégagé.'];
+        if (mine && defensive) verdict = [true, e.punch ? 'Ballon repoussé aux poings.' : 'Ballon dégagé.'];
+        break;
+      case 'touch':
+        if (mine && e.how === 'catch' && defensive && type !== 'GK_ONE_V_ONE') verdict = [true, 'Ballon capté.'];
         break;
       case 'foul':
         if (mine) verdict = e.tactical ? [null, 'Faute tactique : l’attaque est cassée.'] : [false, 'Faute commise.'];

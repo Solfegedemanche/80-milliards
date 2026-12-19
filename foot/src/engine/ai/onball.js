@@ -19,6 +19,9 @@ import { isOffsidePosition } from '../rules.js';
 const g = PHYS.g;
 const sigmoid = (x) => 1 / (1 + Math.exp(-x));
 
+// Intentions du joueur incarné que ses partenaires lisent comme un appel en profondeur.
+const RUN_INTENTS = new Set(['overlap', 'underlap', 'giveandgo', 'boxrun', 'runBehind', 'runBeyond', 'lateRun', 'nearPost', 'farPostRun']);
+
 export function takeOnProb(c, d, now) {
   const jockey = d.intent?.kind === 'jockey' || d.assignment?.type === 'contain';
   let p = 0.36 + (c.attrs.dribbling - (d.attrs.tackling * 0.6 + d.attrs.marking * 0.4)) * 0.0065 + (c.attrs.accel - d.attrs.accel) * 0.002;
@@ -101,7 +104,7 @@ export function listOptions(match, p, { restart = null } = {}) {
     // Passe en profondeur pour un appel.
     if (!rType || rType === 'freekick') {
       const ru = uOf(dir, r.pos.x);
-      const running = r.runUntil > now || r.slot.line === 'F' || ['overlap', 'underlap', 'giveandgo', 'boxrun'].includes(r.intent?.kind);
+      const running = r.runUntil > now || r.slot.line === 'F' || RUN_INTENTS.has(r.intent?.kind);
       if (running && ru > u - 3 && ru > 45 && r.slot.line !== 'G') {
         for (const depth of [9, 15]) {
           const pu = clamp(ru + depth, 0, PITCH.L - 4);

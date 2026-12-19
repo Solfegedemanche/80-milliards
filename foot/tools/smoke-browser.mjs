@@ -30,6 +30,8 @@ async function run(name, ctxOpts) {
   page.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(`${name}: ${m.text()}`); });
   await page.goto(`http://localhost:${port}/index.html`);
+  await page.screenshot({ path: join(outDir, `${name}-home.png`) });
+  await page.click('#hQuick'); // V1 : accueil → match rapide
   await page.screenshot({ path: join(outDir, `${name}-setup.png`) });
   await page.click('#startBtn');
   await page.evaluate(() => window.__setSpeed(8));

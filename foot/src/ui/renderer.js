@@ -14,6 +14,9 @@ export class PitchRenderer {
     this.portrait = false;
     this.overlay = null;   // {arrows:[{from,to,color,dash,label}], rings:[...]}
     this.flash = null;
+    // Fenêtre de longueur affichée (repère de l'équipe vue) : tout le terrain
+    // par défaut ; les ateliers (V1) zooment sur la zone de l'action.
+    this.u0 = 0; this.u1 = PITCH.L;
     this.resize();
   }
 
@@ -30,8 +33,20 @@ export class PitchRenderer {
     const margin = 3.5; // mètres autour du terrain
     const lenPx = this.portrait ? h : w;
     const widPx = this.portrait ? w : h;
-    this.s = Math.min(lenPx / (PITCH.L + margin * 2), widPx / (PITCH.W + margin * 2));
-    const fieldL = PITCH.L * this.s, fieldW = PITCH.W * this.s;
+    // Fenêtre (ateliers) : si la largeur limite l'échelle, la fenêtre est
+    // allongée pour remplir l'écran, sans sortir du terrain.
+    if (this.win) {
+      const sW = widPx / (PITCH.W + margin * 2);
+      const want = this.win.u1 - this.win.u0;
+      const fit = Math.min(PITCH.L, Math.max(want, lenPx / sW - margin * 2));
+      let a = (this.win.u0 + this.win.u1) / 2 - fit / 2, b = a + fit;
+      if (a < 0) { b -= a; a = 0; }
+      if (b > PITCH.L) { a -= b - PITCH.L; b = PITCH.L; }
+      this.u0 = Math.max(0, a); this.u1 = Math.min(PITCH.L, b);
+    }
+    const len = this.u1 - this.u0;
+    this.s = Math.min(lenPx / (len + margin * 2), widPx / (PITCH.W + margin * 2));
+    const fieldL = len * this.s, fieldW = PITCH.W * this.s;
     if (this.portrait) { this.ox = (w - fieldW) / 2; this.oy = (h - fieldL) / 2; }
     else { this.ox = (w - fieldL) / 2; this.oy = (h - fieldW) / 2; }
   }
@@ -41,23 +56,29 @@ export class PitchRenderer {
     const dir = match.teams[this.viewTeam].dir;
     const u = dir > 0 ? x : PITCH.L - x;
     const v = dir > 0 ? y : PITCH.W - y;
-    if (this.portrait) return { x: this.ox + v * this.s, y: this.oy + (PITCH.L - u) * this.s };
-    return { x: this.ox + u * this.s, y: this.oy + v * this.s };
+    if (this.portrait) return { x: this.ox + v * this.s, y: this.oy + (this.u1 - u) * this.s };
+    return { x: this.ox + (u - this.u0) * this.s, y: this.oy + v * this.s };
+  }
+
+  /** Limite l'affichage à la bande [u0, u1] du terrain (repère de l'équipe vue). */
+  setWindow(u0 = 0, u1 = PITCH.L) {
+    this.win = { u0: Math.max(0, u0), u1: Math.min(PITCH.L, u1) };
+    this.resize();
   }
 
   /** Écran → monde (pour les interactions). */
   unproject(match, sx, sy) {
     const dir = match.teams[this.viewTeam].dir;
     let u, v;
-    if (this.portrait) { v = (sx - this.ox) / this.s; u = PITCH.L - (sy - this.oy) / this.s; }
-    else { u = (sx - this.ox) / this.s; v = (sy - this.oy) / this.s; }
+    if (this.portrait) { v = (sx - this.ox) / this.s; u = this.u1 - (sy - this.oy) / this.s; }
+    else { u = (sx - this.ox) / this.s + this.u0; v = (sy - this.oy) / this.s; }
     return dir > 0 ? { x: u, y: v } : { x: PITCH.L - u, y: PITCH.W - v };
   }
 
   // Dessine dans le repère vue (u, v) via une fonction de projection locale.
   pv(u, v) {
-    if (this.portrait) return { x: this.ox + v * this.s, y: this.oy + (PITCH.L - u) * this.s };
-    return { x: this.ox + u * this.s, y: this.oy + v * this.s };
+    if (this.portrait) return { x: this.ox + v * this.s, y: this.oy + (this.u1 - u) * this.s };
+    return { x: this.ox + (u - this.u0) * this.s, y: this.oy + v * this.s };
   }
 
   drawPitch() {
