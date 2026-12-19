@@ -244,3 +244,5 @@ h1 { margin: 0; font-size: 26px; letter-spacing: -0.02em; }
 body.nohints .tags, body.nohints .tag.inst { display: none !important; }
 /* rapport final : boutons empilés sur petit écran */
 @media (max-width: 520px) { .btn-row { flex-direction: column; } .btn-row button { width: 100%; } }
+.modal-card .btn-row .ghost { background: var(--card); }
+.modal-card .btn-row { background: var(--bg2); box-shadow: 0 -14px 14px var(--bg2); }
