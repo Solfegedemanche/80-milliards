@@ -16,7 +16,7 @@
         <div class="brand-mark">◤</div>
         <div>
           <h1>Couloir gauche</h1>
-          <p class="sub">Prototype V0.1 du moteur de match — vous incarnez le latéral gauche.</p>
+          <p class="sub">Prototype V0.2 du moteur de match — vous incarnez le latéral gauche.</p>
         </div>
       </header>
 
@@ -42,7 +42,7 @@
             <button data-v="immersif">Immersif</button>
             <button data-v="complet">Complet</button>
           </div>
-          <small class="hint" id="rhythmHint">90′ en 3 à 5 minutes : accéléré quand le jeu est loin de vous, ralenti dès que vous êtes concerné.</small>
+          <small class="hint" id="rhythmHint">90′ en 4 à 6 minutes : accéléré loin de vous, ralenti progressif avant chacune de vos décisions.</small>
         </label>
         <label class="field"><span>Situations interactives</span>
           <div class="seg" id="segLevel" role="radiogroup">
@@ -96,6 +96,7 @@
         <div class="call-status" id="callStatus" aria-live="polite"></div>
         <div class="order-menu" id="orderMenu" role="menu" aria-label="Ordres"></div>
         <div class="notes" id="notes" aria-live="polite"></div>
+        <div class="replay-bar" id="replayBar"><span>⟲ Revoir</span><button id="replayStop" type="button">Retour au choix</button></div>
       </div>
 
       <aside class="panel">
@@ -141,7 +142,10 @@
           <h3 id="sheetTitle"></h3>
           <p id="sheetText"></p>
         </div>
-        <div class="timer"><i id="timerBar"></i></div>
+        <div class="sheet-side">
+          <div class="timer"><i id="timerBar"></i></div>
+          <button class="ghost replay" id="replayBtn" type="button" title="Revoir les secondes précédant la décision (R)">⟲ Revoir</button>
+        </div>
       </div>
       <div class="options" id="sheetOptions"></div>
       <p class="sheet-foot" id="sheetFoot">Sans choix, vous agirez à l’instinct. Touches 1–5.</p>

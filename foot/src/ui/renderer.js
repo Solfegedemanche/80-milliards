@@ -140,7 +140,17 @@ export class PitchRenderer {
     const players = [];
     for (const t of match.teams) for (const p of t.players) if (!p.sentOff) players.push(p);
     // Ombres et corps
-    for (const p of players) this.drawPlayer(match, p, lerp(p));
+    // Mise en évidence (V0.2) : halo discret sous les joueurs concernés,
+    // légère atténuation des autres, ballon souligné.
+    const focus = this.overlay?.focus || null;
+    if (focus) for (const p of players) if (focus.ids.has(p.id)) this.drawHalo(match, lerp(p), focus.k, p.id === focus.human);
+    for (const p of players) {
+      const dim = focus && !focus.ids.has(p.id) && p.id !== this.highlightId;
+      if (dim) { this.ctx.save(); this.ctx.globalAlpha = 1 - 0.38 * focus.k; }
+      this.drawPlayer(match, p, lerp(p));
+      if (dim) this.ctx.restore();
+    }
+    if (focus?.ball) this.drawBallHalo(match, alpha, focus.k);
     this.drawBall(match, alpha);
     if (this.overlay?.rings) for (const r of this.overlay.rings) this.drawRing(match, r);
   }
@@ -218,6 +228,32 @@ export class PitchRenderer {
     ctx.restore();
   }
 
+  drawHalo(match, pos, k, isHuman) {
+    const ctx = this.ctx;
+    const q = this.project(match, pos.x, pos.y);
+    const r = Math.max(5, this.s * 0.95) * 2.6;
+    const g = ctx.createRadialGradient(q.x, q.y, r * 0.2, q.x, q.y, r);
+    const c = isHuman ? '124,240,197' : '255,226,122';
+    g.addColorStop(0, `rgba(${c},${0.34 * k})`);
+    g.addColorStop(1, `rgba(${c},0)`);
+    ctx.save();
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(q.x, q.y, r, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
+  drawBallHalo(match, alpha, k) {
+    const ctx = this.ctx, b = match.ball;
+    const x = b.prev.x + (b.x - b.prev.x) * alpha, y = b.prev.y + (b.y - b.prev.y) * alpha;
+    const q = this.project(match, x, y);
+    const r = Math.max(6, this.s * 1.3);
+    ctx.save();
+    ctx.strokeStyle = `rgba(255,255,255,${0.55 * k})`;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(q.x, q.y, r, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+  }
+
   drawBall(match, alpha) {
     const ctx = this.ctx, s = this.s, b = match.ball;
     const x = b.prev.x + (b.x - b.prev.x) * alpha;
@@ -240,6 +276,7 @@ export class PitchRenderer {
     const ctx = this.ctx;
     const p = this.project(match, a.from.x, a.from.y), q = this.project(match, a.to.x, a.to.y);
     ctx.save();
+    if (a.alpha != null) ctx.globalAlpha = a.alpha;
     ctx.strokeStyle = a.color || 'rgba(255,255,255,0.9)';
     ctx.fillStyle = a.color || 'rgba(255,255,255,0.9)';
     ctx.lineWidth = a.width || 2.5;

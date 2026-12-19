@@ -1,4 +1,4 @@
-# Architecture technique — moteur de match V0.1
+# Architecture technique — moteur de match V0.2
 
 Ce document décrit l’organisation du code, le modèle de simulation et les
 points d’extension prévus pour la suite (autres postes, systèmes tactiques,
@@ -58,7 +58,8 @@ diagnostics/ stillness.js   détection des immobilisations anormales
 rating/      evaluator.js   notation individuelle
 commentary/  fr.js          commentaire textuel
 game/        session.js     assemblage d’une partie (utilisé par l’interface et les tests)
-             pacing.js      rythmes (Temps forts / Immersif / Complet), régulateur de vitesse
+             pacing.js      rythmes (Temps forts / Immersif / Complet), implication, paramètres de mise en scène
+             presenter.js   lecture différée : enregistrement des images, ralentis, revoir
 ui/          renderer.js    rendu Canvas (paysage/portrait), aperçus de décisions
              app.js         écrans, boucle d’animation, commandes, rapport
 ```
@@ -338,3 +339,56 @@ sont des intentions exécutées avec les attributs du joueur.
   repli défensif efficace / trop lent, vis-à-vis contenu / a pu filer, second
   poteau fermé, hors-jeu provoqué, adversaire servi seul, faute tactique.
 - Étalonnage : latéral IA 6,2 ± 1,0 (4,5 à 7,8).
+
+## 10. V0.2 — lisibilité des décisions (`game/presenter.js`)
+
+Problème : en accéléré, le passage direct de ×90 à une image figée rendait le
+contexte d’une décision difficile à lire. Les seuls indices géométriques
+(`SituationDirector.anticipate`) ne préviennent que 2 à 3 s simulées avant
+une décision, soit quelques centièmes de seconde réelle à ×90 : trop tard pour
+ralentir sans à-coup.
+
+**Lecture différée.** Le `Presenter` fait avancer le moteur légèrement en
+avance sur l’affichage et enregistre une image par pas (positions,
+orientation, ballon, lignes, vitesse souhaitée pour cet instant).
+L’affichage rejoue ces images. L’avance est juste suffisante pour voir venir
+un ralentissement : `τ · v` secondes simulées (τ = 0,3 s réelle), soit au
+plus ≈ 0,3 s réelle de retard. Les commandes du joueur restent réactives ;
+une sélection tactile rejoint d’abord le moteur (`sync`) pour agir sur l’état
+réel.
+
+**Ralentir avant, jamais après.** Pour qu’une image située Δ secondes
+simulées plus loin soit atteinte à la vitesse v_f, la vitesse courante est
+plafonnée à `v_f + Δ/τ` (décélération exponentielle). Une décision en attente
+au bout du tampon impose en plus le profil `1,3 · (1 + Δ/1,0)` : ≈ ×4,5 trois
+secondes simulées avant, ≈ ×2,5 une seconde avant, ×1,3 à l’arrivée. La
+feuille de décision s’ouvre quand l’affichage rejoint le moteur. Après le
+choix, `aftermathCap` montre l’exécution à ×1,6 pendant 1,7 s simulée, puis
+ré-accélère sur 2 s simulées. Le même mécanisme plafonne la vitesse choisie
+dans les modes Immersif et Complet.
+
+**Mise en évidence.** `actorsOf(sit)` liste les joueurs concernés (joueur,
+porteur, adversaire ciblé, partenaires des options). Le rendu ajoute un halo
+discret, souligne le ballon et atténue légèrement les autres joueurs.
+L’intensité croît à l’approche de la décision, reste pendant le choix et
+décroît pendant l’exécution. Hors décision, l’anticipation géométrique ne
+sert qu’à un halo léger (elle ne ralentit plus le jeu, pour éviter les
+fausses alertes).
+
+**Revoir.** Les 14 dernières secondes simulées restent en mémoire. « Revoir »
+rejoue les 5 secondes précédant la décision à ×1 à partir de ces images.
+L’état du moteur n’est pas touché : vérifié par test, avec positions, temps,
+ballon et nombre d’images identiques avant et après.
+
+**Synchronisation.** Les retours d’interface (commentaire, toasts, appel,
+notes) sont mis en file avec leur instant simulé et affichés quand l’image
+correspondante est montrée.
+
+**Garanties testées** (`tests/v02.test.js`) :
+- un match joué à travers la mise en scène, revoirs compris, est strictement
+  identique au même match simulé directement (mêmes décisions aux mêmes
+  instants, mêmes positions finales) ;
+- la fréquence des décisions est donc inchangée ;
+- toute décision est atteinte à ≤ ×1,4, et à ≤ ×4,5 dans la seconde et demie
+  réelle qui précède ;
+- la durée d’un 2×45′ en Temps forts reste raisonnable.
