@@ -437,3 +437,61 @@ Les deux exposent `report().axes`, utilisé par l’interface.
 `ui/app.js` (match ; `startMatch(cfg)` accepte un club, un créneau, un joueur et
 un rappel de fin). `PitchRenderer.setWindow(u0, u1)` zoome sur la zone d’un
 atelier.
+
+## 12. V1.1 — ateliers lisibles et huit semaines au centre
+
+### Ateliers (`ui/drill-screen.js`, `ui/renderer.js`)
+Écran d’atelier unique, partagé par la détection et les entraînements. Le
+moteur et la logique des ateliers (`career/drills.js`) sont inchangés ; seul
+l’affichage évolue :
+- **cadrage 2-D** : `PitchRenderer.setWindow(u0, u1, v0, v1)` zoome sur la zone
+  utile (acteurs au départ et au moment de la décision, ballon), puis élargit la
+  fenêtre pour remplir l’écran sans sortir du terrain ; barre d’outils sous le
+  terrain (sens de l’attaque, Revoir, Accélérer, légende) ;
+- **identification** : anneau pulsé du ballon, traînée et trajectoire prévue,
+  étiquettes nommées des joueurs concernés, zones et flèches numérotées des
+  choix, zone de danger ;
+- **revoir** : images enregistrées à chaque pas (positions, ballon), rejouées
+  au ralenti avant la décision ou de la décision à la fin ;
+- **rythme** : la construction est accélérée tant que la décision est loin,
+  ralentit à l’approche, la suite est jouée puis accélérée ; bouton Accélérer.
+  Le pas de simulation n’est jamais modifié, seulement la cadence d’affichage ;
+- **explications** : chronologie des conséquences du choix (+x,x s), calcul de
+  la note par juge, et, pour la lecture du jeu, comparaison contrefactuelle des
+  options.
+
+### Saison (`career/season.js`) — données pures, sérialisables
+- `createSeason(career)` : effectif persistant (un titulaire et une doublure par
+  créneau, plus deux vrais concurrents au poste du joueur, trois au poste à deux
+  créneaux ; niveaux dérivés du prestige et du temps de jeu du centre),
+  championnat de 10 équipes (centres de prestige voisin + équipes fictives),
+  calendrier par la méthode du cercle (8 journées).
+- Semaine : `startWeek` (récupération, conseil du coach `coachAdvice`,
+  événement `pickEvent`) → `setFocus`/`confirmPlan` → `completeSession` ×3
+  (note jouée ou `simulatedScore`) → `resolveEvent` → `computeSelection` →
+  `recordWeekMatch` (résumé moteur ou résultat de Poisson si le joueur ne joue
+  pas) / `chooseAlternative` → `closeWeek`.
+- Progression : expérience par séance = qualité × intensité × marge vers le
+  potentiel × fatigue × hasard ; 62 % vers l’axe choisi, le reste vers les
+  axes que la séance sollicite. Un cran = +1 sur chaque attribut lié ; coût
+  proportionnel au nombre d’attributs et croissant (`xpNeeded`).
+- Sélection : score = niveau + forme + confiance − fatigue + bruit, poste par
+  poste ; banc de 7 (un par poste d’abord). Les raisons sont rédigées à partir
+  des mêmes grandeurs.
+- Aléa : chaque tirage dérive de `hashSeed(graine:clé:semaine)`, indépendant de
+  l’ordre des appels ; une même carrière avec les mêmes choix donne la même
+  saison.
+
+### Match de la semaine
+`weekMatchConfig` construit les deux clubs (onze du coach en `overrides`,
+attributs des coéquipiers dérivés de leur niveau par `memberAttrs`) et la
+consigne. `game/session.js · enterAtHalftime(session, player)` joue la première
+période sans interaction (créneau tenu par le titulaire), remplace l’identité et
+les attributs, rafraîchit l’endurance et crée une nouvelle évaluation ; le
+moteur n’est pas modifié. `app.js` accepte `cfg.prepare(session)`.
+
+### Sauvegardes (`career/save.js`)
+Index `couloir-gauche.careers` + une entrée `couloir-gauche.career.<id>` par
+carrière. `migrateV1` importe une fois la sauvegarde V1 (`couloir-gauche.v1.save`)
+sans la modifier : l’archive `foot/v1/` continue de la lire. Données
+corrompues ignorées.

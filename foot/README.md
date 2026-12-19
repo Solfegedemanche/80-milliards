@@ -1,4 +1,4 @@
-# Couloir gauche — V1 : carrière, tous les postes, détection
+# Couloir gauche — V1.1 : carrière, tous les postes, détection, huit semaines au centre
 
 RPG de carrière footballistique **original**. Chaque joueur construit sa propre
 histoire, quel que soit son poste : création du personnage à 15 ou 16 ans,
@@ -10,12 +10,15 @@ Le moteur de match 2D des V0 à V0.2 est conservé : il fait désormais vivre
 défensif, relayeur, milieu offensif, ailier, avant-centre), chacune avec ses
 propres situations, décisions, statistiques et critères d’évaluation.
 
+> V1.1 : les **huit premières semaines** au centre de formation (voir plus bas)
+> et des ateliers plus lisibles (cadrage, trajectoires, revoir, explications).
+>
 > Modes : **Carrière libre** (prioritaire, complète jusqu’à la signature) et
 > **Histoires** (architecture prête ; prologue de Noé Varenne jouable, chapitre
 > des huit semaines annoncé). Saisons, contrats professionnels, transferts et
 > progression pluriannuelle : versions suivantes. Bilan et limites :
 > `docs/BILAN-V1.md`. Versions précédentes archivées et jouables :
-> `foot/v0/`, `foot/v01/`, `foot/v02/`.
+> `foot/v0/`, `foot/v01/`, `foot/v02/`, `foot/v1/`.
 
 ## Lancer le prototype
 
@@ -60,6 +63,41 @@ Navigateurs : Chrome, Edge, Firefox, Safari récents (ES2020, Canvas 2D).
    un gardien brillant dans une défaite peut signer au centre le plus coté.
 4. **Signature** dans le centre choisi ; la carrière est sauvegardée sur
    l’appareil (reprise à chaque étape, y compris au milieu de la détection).
+
+## Huit semaines au centre de formation (V1.1)
+
+Après la signature, la carrière continue dans le centre choisi (« Commencer la
+première semaine »). Chaque semaine :
+
+1. **Lundi** : message du coach (consigne adaptée à votre poste, à votre profil
+   de jeu et à sa confiance) et **choix de l’axe de progression** parmi les six
+   aptitudes du poste (celles du gardien sont propres au poste). Le coach
+   conseille un axe d’après vos faiblesses ; insister toujours sur le même rend
+   de moins en moins.
+2. **Mardi à jeudi** : trois séances (technique, tactique, opposition). Les
+   séances techniques et tactiques sont des **ateliers jouables** dans le moteur
+   (comme à la détection) ou simulées ; chaque séance a une intensité
+   (récupération, normale, intense). **Semaine express** : le staff règle et
+   simule les séances selon votre fatigue.
+3. **Un événement sportif** certaines semaines (séance supplémentaire,
+   concurrent, capitaine, vidéo, banc, préparateur physique, tableau tactique,
+   coups de pied arrêtés…), avec des conséquences sur la confiance, les
+   relations, la fatigue ou le travail.
+4. **Vendredi** : la liste du coach — **titulaire**, **remplaçant** ou **non
+   retenu** — expliquée (niveau, forme, confiance, fatigue, concurrents nommés).
+5. **Week-end** : match de championnat **dans le moteur**, joué ou simulé. Un
+   remplaçant peut entrer à la mi-temps (seconde période jouée). Sans match :
+   réserve, séance individuelle ou analyse vidéo, qui font progresser et
+   gagner la confiance.
+6. **Bilan** : note, minutes, statistiques, progression, résultats de la
+   journée. Onglets **Effectif** (vos concurrents, la forme de chacun),
+   **Classement** (10 équipes, calendrier, résultats), **Mes stats**.
+
+Fatigue, forme, confiance et progression des aptitudes évoluent chaque
+semaine. La progression n’est ni garantie ni bloquée. Plusieurs **carrières
+indépendantes** sont sauvegardées sur l’appareil ; une sauvegarde de la V1 est
+importée automatiquement (sans être modifiée). La V1 est archivée sous
+`foot/v1/`. Bilan et limites : `docs/BILAN-V1.1.md`.
 
 ## Jouer un match
 
@@ -183,9 +221,11 @@ foot/
   src/rating/                 évaluation individuelle (latéral : evaluator.js ; autres postes : role-evaluator.js, norms.js)
   src/commentary/             commentaire en français
   src/game/                   session, rythme du match, présentation différée (presenter.js)
-  src/career/                 V1 : création (player), ateliers (drills), détection, centres, recrutement, sauvegarde, carrière
+  src/career/                 V1 : création (player), ateliers (drills), détection, centres, recrutement, sauvegarde, carrière ;
+                              V1.1 : saison de huit semaines (season), sauvegardes multiples (save)
   src/stories/                V1 : histoires (Noé Varenne)
-  src/ui/                     rendu Canvas, match (app.js), carrière (career-ui.js), illustrations (art.js)
+  src/ui/                     rendu Canvas, match (app.js), carrière (career-ui.js), ateliers (drill-screen.js),
+                              saison (season-ui.js), illustrations (art.js)
   tests/                      tests automatisés
   tools/                      serveur statique, calibrage, débogage, fumée
   docs/ARCHITECTURE.md        documentation technique détaillée

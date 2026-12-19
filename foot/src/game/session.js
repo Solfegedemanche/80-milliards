@@ -59,3 +59,33 @@ export function createSession({ opponent = 'sablecourt', seed = 1, halfLength = 
 export function callForBall(session) {
   return !!requestBall(session.match, session.human);
 }
+
+/**
+ * V1.1 — entrée en jeu du joueur incarné à la mi-temps.
+ * La première période est jouée sans interaction (le créneau est tenu par le
+ * titulaire, piloté comme un joueur de l'IA), puis le joueur créé remplace le
+ * titulaire : identité et attributs, fraîcheur physique, nouvelle évaluation
+ * limitée à son temps de jeu. Le moteur n'est pas modifié.
+ */
+export function enterAtHalftime(session, player) {
+  const { match, director } = session;
+  const level = director.level;
+  director.level = 'off';
+  const auto = match.autoResolve;
+  let n = 0;
+  while (match.phase !== 'halftime' && !match.finished && n++ < 1e6) {
+    if (match.paused) { if (auto) auto(match); else break; }
+    match.step();
+  }
+  director.level = level;
+  if (match.finished) return session;
+  const h = session.human;
+  const before = { ...match.stats.player.get(h.id) };
+  h.name = player.name; h.number = player.number; h.attrs = { ...player.attrs };
+  h.stamina = 1; h.yellow = 0;
+  match.startSecondHalf();
+  const Ev = session.family === 'FB' ? PlayerEvaluator : RoleEvaluator;
+  session.evaluator = new Ev(match, h, { coach: session.coach });
+  session.subOn = { minute: 46, statsBefore: before };
+  return session;
+}

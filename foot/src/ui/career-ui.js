@@ -2,8 +2,7 @@
 // propositions des centres, signature, histoires. Les écrans ne portent
 // aucune règle : ils affichent l'état de carrière (career/) et appellent ses
 // transitions. Le match de détection réutilise l'écran de match existant.
-import { DT } from '../core/constants.js';
-import { PitchRenderer } from './renderer.js';
+import { openDrill } from './drill-screen.js';
 import { avatarSvg, crestSvg, flagSvg, sceneSvg } from './art.js';
 import { POSITIONS, FAMILIES } from '../roles/roles.js';
 import { roleBriefing } from '../roles/briefing.js';
@@ -12,14 +11,16 @@ import {
   ARCHETYPES, ATTR_LABELS, APT_RANGE, HEIGHT_RANGE, LOOKS, NATIONALITIES, aptitudeBalance, aptitudeSet,
   defaultProfile, familyOfPosition, finalizeProfile, randomProfile, stepAptitude, validateProfile, withPosition,
 } from '../career/player.js';
-import { DETECTION_TEAMS, DrillRun, PROGRAM, TEMPLATES, profileSlot } from '../career/drills.js';
+import { DETECTION_TEAMS, PROGRAM, TEMPLATES, profileSlot } from '../career/drills.js';
 import {
   detectionMatchConfig, matchSummary, recordMatch, recordTactic, recordTech, simulateMatch, simulateTacticRep,
   simulateTechRep, tacticRep,
 } from '../career/detection.js';
 import { ACADEMIES, DIMENSIONS, academyById } from '../career/academies.js';
 import { closeDetection, confirmProfile, newCareer, signOffer } from '../career/career.js';
-import { clearSave, defaultStorage, loadGame, saveGame } from '../career/save.js';
+import { defaultStorage, deleteCareer, listCareers, loadCareer, newCareerId, saveCareer } from '../career/save.js';
+import { ensureSeason } from '../career/season.js';
+import { initSeasonUI, renderSeason } from './season-ui.js';
 import { STORIES } from '../stories/index.js';
 import { createRng } from '../core/rng.js';
 
@@ -32,6 +33,7 @@ const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeou
 
 let storage = null;
 let career = null;
+let careerId = null;
 let hooks = { startMatch: () => {} };
 let wizStep = 0;
 
@@ -44,29 +46,37 @@ export function showScreen(id) {
   document.body.dataset.screen = id;
 }
 
-function persist() { if (career) saveGame({ career }, storage); }
+function persist() { if (career && careerId) saveCareer(careerId, career, storage); }
 
 // ================================================================ accueil
 function renderHome() {
-  const saved = loadGame(storage);
-  const c = saved?.career;
-  const resume = c ? resumeLabel(c) : null;
+  const list = listCareers(storage);
+  const posLabel = (id) => (id && POSITIONS[id] ? POSITIONS[id].label : 'Poste à choisir');
   $('#home').innerHTML = `
     <div class="scene-head tall">${sceneSvg('stade')}<div class="scene-title">
       <div class="brand-mark">◤</div>
-      <h1>Couloir gauche</h1><p>Votre carrière commence à 15 ans. Un poste, un profil, une journée pour convaincre.</p></div></div>
+      <h1>Couloir gauche</h1><p>Votre carrière commence à 15 ans. Un poste, un profil, une journée pour convaincre, puis huit semaines pour s’imposer.</p></div></div>
     <div class="wrap home-actions">
-      ${c ? `<button class="hero-btn primary" id="hContinue"><span class="hb-k">Continuer</span><b>${esc(c.profile ? `${c.profile.firstName} ${c.profile.lastName}` : 'Création en cours')}</b><small>${esc(resume)}</small></button>` : ''}
-      <button class="hero-btn" id="hNew"><span class="hb-k">Carrière libre</span><b>Créer mon joueur</b><small>Tous les postes, du gardien à l’avant-centre. Détection, propositions, choix du centre.</small></button>
+      ${list.length ? `<div class="careers"><span class="kicker">Vos carrières</span>${list.map((e) => `<div class="career-row">
+        <button class="hero-btn primary" data-open="${esc(e.id)}"><span class="hb-k">Continuer${e.importedFrom === 'v1' ? ' · importée de la V1' : ''}</span><b>${esc(e.name)}</b><small>${esc(posLabel(e.position))} · ${esc(summaryLabel(e))}</small></button>
+        <button class="icon-btn del" data-del="${esc(e.id)}" aria-label="Supprimer la carrière ${esc(e.name)}" title="Supprimer">✕</button></div>`).join('')}</div>` : ''}
+      <button class="hero-btn" id="hNew"><span class="hb-k">${list.length ? 'Nouvelle carrière' : 'Carrière libre'}</span><b>Créer un joueur</b><small>Tous les postes, du gardien à l’avant-centre. Chaque carrière est indépendante.</small></button>
       <button class="hero-btn" id="hStories"><span class="hb-k">Histoires</span><b>Parcours scénarisés</b><small>Noé Varenne, huit semaines pour s’imposer.</small></button>
       <button class="hero-btn ghosty" id="hQuick"><span class="hb-k">Match rapide</span><b>Moteur de match</b><small>Le latéral gauche de l’Étoile de Mirevent, réglages libres.</small></button>
-      <p class="fine">V1 · Équipes, centres et joueurs fictifs. Progression sauvegardée sur cet appareil.</p>
+      <p class="fine">V1.1 · Équipes, centres et joueurs fictifs. Carrières sauvegardées sur cet appareil.</p>
     </div>`;
-  if (c) $('#hContinue').addEventListener('click', () => { career = c; route(); });
+  $$('#home [data-open]').forEach((b) => b.addEventListener('click', () => openCareer(b.dataset.open)));
+  $$('#home [data-del]').forEach((b) => b.addEventListener('click', () => {
+    const e = list.find((x) => x.id === b.dataset.del);
+    if (!confirm(`Supprimer définitivement la carrière de ${e?.name || 'ce joueur'} ?`)) return;
+    deleteCareer(b.dataset.del, storage);
+    if (careerId === b.dataset.del) { career = null; careerId = null; }
+    renderHome();
+  }));
   $('#hNew').addEventListener('click', () => {
-    if (c && c.stage !== 'creation' && !confirm('Une carrière est en cours. La remplacer par une nouvelle ?')) return;
     career = newCareer('libre');
     career.draft = defaultProfile();
+    careerId = newCareerId();
     wizStep = 0;
     persist();
     route();
@@ -75,16 +85,21 @@ function renderHome() {
   $('#hQuick').addEventListener('click', () => showScreen('setup'));
 }
 
-function resumeLabel(c) {
-  if (c.stage === 'creation') return 'Création du joueur';
-  if (c.stage === 'detection') {
-    const d = c.detection;
-    const done = d.tech.reps.length + d.tactic.reps.length + (d.match ? 1 : 0);
-    return `Journée de détection · ${done}/${d.plan.tech.length + d.plan.tactic.length + 1} épreuves`;
-  }
-  if (c.stage === 'offers') return `${c.recruitment.offers.length} proposition(s) à étudier`;
-  const ac = academyById(c.signed.academyId);
-  return `${ac.name} · ${c.signed.status === 'offre' ? 'convention signée' : 'stage d’essai'}`;
+function openCareer(id) {
+  const got = loadCareer(id, storage);
+  if (!got) { flash('Sauvegarde illisible : cette carrière ne peut pas être reprise.'); return; }
+  career = got.career; careerId = id;
+  if (career.stage === 'creation' && !career.draft) career.draft = defaultProfile();
+  route();
+}
+
+function summaryLabel(e) {
+  if (e.stage === 'creation') return 'Création du joueur';
+  if (e.stage === 'detection') return 'Journée de détection';
+  if (e.stage === 'offers') return 'Propositions à étudier';
+  const ac = e.academyId ? academyById(e.academyId) : null;
+  if (e.stage === 'season') return `${ac ? ac.short : ''} · ${e.week === 'fin' ? 'huit semaines terminées' : `semaine ${e.week}/8`}`;
+  return ac ? `${ac.name} · signature` : 'Centre choisi';
 }
 
 /** Ouvre l'écran correspondant à l'étape de la carrière. */
@@ -93,6 +108,7 @@ function route() {
   if (career.stage === 'creation') { renderWizard(); showScreen('create'); }
   else if (career.stage === 'detection') { renderHub(); showScreen('hub'); }
   else if (career.stage === 'offers') { renderOffers(); showScreen('offers'); }
+  else if (career.stage === 'season' && career.season) { renderSeason(); showScreen('season'); }
   else { renderAcademy(); showScreen('academy'); }
 }
 
@@ -404,117 +420,31 @@ function playStep(cur) {
   startDrill(cur);
 }
 
-// ================================================================ atelier (écran)
-let D = null; // {run, cur, renderer, acc, last, tDec, raf}
-
+// ================================================================ atelier (écran partagé, V1.1)
 function startDrill(cur) {
-  const p = career.profile;
-  const tpl = TEMPLATES[cur.templateId];
-  // Sonde : même graine, pour connaître l'instant de la décision et ralentir avant.
-  const probe = new DrillRun({ templateId: cur.templateId, profile: p, seed: cur.seed });
-  while (probe.state === 'build') probe.step();
-  const tDec = probe.state === 'decision' ? probe.match.time : null;
-  const run = new DrillRun({ templateId: cur.templateId, profile: p, seed: cur.seed });
-  $('#drill').innerHTML = `
-    <header class="drill-top"><button class="icon-btn" id="dQuit" aria-label="Quitter">‹</button>
-      <div><span class="kicker">${cur.phase === 'tech' ? 'Atelier technique' : 'Lecture du jeu'} · ${cur.i + 1}/${career.detection.plan[cur.phase].length}</span><b>${esc(tpl.title)}</b></div></header>
-    <div class="drill-pitch"><canvas id="drillCanvas" aria-label="Terrain d’entraînement"></canvas><div class="drill-badge" id="dBadge"></div></div>
-    <div class="drill-panel" id="dPanel"><p class="brief">${esc(tpl.brief)}</p></div>`;
+  const det = career.detection, p = career.profile;
+  openDrill({
+    templateId: cur.templateId, profile: p, seed: cur.seed, kind: cur.phase,
+    kicker: `${cur.phase === 'tech' ? 'Atelier technique' : 'Lecture du jeu'} · ${cur.i + 1}/${det.plan[cur.phase].length}`,
+    evaluate: async (run, choiceId) => {
+      if (cur.phase === 'tech') {
+        const score = run.result.score ?? 0.4;
+        recordTech(det, { templateId: cur.templateId, title: cur.title, score, text: run.result.text, choice: run.choice, simulated: false });
+        persist();
+        return { score };
+      }
+      busy(true, 'Les recruteurs rejouent la situation avec les autres options…');
+      await nextFrame();
+      const rep = tacticRep(det, p, choiceId);
+      recordTactic(det, rep);
+      persist();
+      busy(false);
+      return { score: rep.reading, cf: rep.eval, choice: rep.choice, bestLabel: rep.bestLabel };
+    },
+    onContinue: () => { renderHub(); showScreen('hub'); },
+    onQuit: () => { renderHub(); showScreen('hub'); },
+  });
   showScreen('drill');
-  const renderer = new PitchRenderer($('#drillCanvas'), { viewTeam: 0, highlightId: run.human.id });
-  renderer.overlay = { showLines: cur.phase === 'tactic', arrows: [], rings: [] };
-  // Zoom sur la zone de l'atelier (positions de départ des acteurs, avec marge).
-  const dir = run.match.teams[0].dir;
-  const us = run.match.teams.flatMap((t) => t.players.filter((q) => !q.sentOff).map((q) => (dir > 0 ? q.pos.x : 105 - q.pos.x)));
-  let u0 = Math.min(...us) - 10, u1 = Math.max(...us) + 10;
-  if (u1 - u0 < 46) { const c = (u0 + u1) / 2; u0 = c - 23; u1 = c + 23; }
-  if (u0 < 0) { u1 -= u0; u0 = 0; } if (u1 > 105) { u0 -= u1 - 105; u1 = 105; }
-  renderer.setWindow(u0, u1);
-  D = { run, cur, renderer, acc: 0, last: performance.now(), tDec, shown: false, resultShown: false };
-  $('#dQuit').addEventListener('click', () => { stopDrill(); renderHub(); showScreen('hub'); });
-  window.addEventListener('resize', onDrillResize);
-  D.raf = requestAnimationFrame(drillLoop);
-  window.__drill = D;
-}
-
-function onDrillResize() { if (D) D.renderer.resize(); }
-function stopDrill() { if (D) cancelAnimationFrame(D.raf); window.removeEventListener('resize', onDrillResize); D = null; }
-
-function drillLoop(now) {
-  if (!D) return;
-  D.raf = requestAnimationFrame(drillLoop);
-  const { run } = D;
-  const realDt = Math.min(0.1, (now - D.last) / 1000);
-  D.last = now;
-  let speed = 1;
-  if (run.state === 'build' && D.tDec != null) {
-    // Ralentissement progressif avant la décision : 1× puis jusqu'à 0,3×.
-    const left = D.tDec - run.match.time;
-    speed = left > 1.8 ? 1 : 0.3 + 0.7 * Math.max(0, left / 1.8);
-  } else if (run.state === 'after') speed = run.match.time - run.decisionAt < 2 ? 0.55 : 1;
-  if (run.state === 'build' || run.state === 'after') {
-    D.acc += realDt * speed;
-    let n = 0;
-    while (D.acc >= DT && n++ < 6) { run.step(); D.acc -= DT; if (run.state === 'decision' || run.state === 'done') { D.acc = 0; break; } }
-  }
-  $('#dBadge').textContent = run.state === 'decision' ? 'À VOUS' : speed < 0.95 ? `RALENTI ×${String(Math.round(speed * 10) / 10).replace('.', ',')}` : '';
-  if (run.state === 'decision' && !D.shown) { D.shown = true; showDrillOptions(); }
-  if (run.state === 'done' && !D.resultShown) { D.resultShown = true; showDrillResult(); }
-  if (run.state !== 'decision') { D.renderer.overlay.arrows = D.after || []; D.renderer.overlay.rings = []; }
-  const actors = run.pending?.actors || D.actors;
-  D.renderer.overlay.focus = actors ? { ids: new Set(actors.map((q) => (typeof q === 'object' ? q.id : q))), k: 0.8, ball: true, human: run.human.id } : null;
-  D.renderer.draw(run.match, run.state === 'build' || run.state === 'after' ? Math.min(1, D.acc / DT) : 1);
-}
-
-const COLORS = ['#ffe27a', '#7cf0c5', '#ff9b6b', '#9bb8ff', '#f0a6ff'];
-
-function showDrillOptions() {
-  const sit = D.run.pending;
-  D.actors = sit.actors;
-  const tactic = D.cur.phase === 'tactic';
-  $('#dPanel').innerHTML = `<div class="d-sit"><span class="kicker">${esc(sit.title)}</span><p>${esc(sit.text || '')}</p></div>
-    <div class="options">${sit.options.map((o, i) => `<button class="opt" data-id="${o.id}"><span class="n" style="color:${COLORS[i % COLORS.length]}">${i + 1}</span>
-      <span><b>${esc(o.label)}</b><small>${esc(o.desc || '')}</small></span></button>`).join('')}</div>
-    <p class="fine">${tactic ? 'Pas d’aide ici : les recruteurs observent votre lecture. Chaque option sera rejouée pour comparer.' : 'Le geste est résolu par vos attributs et la physique du ballon.'}</p>`;
-  const arrows = [];
-  sit.options.forEach((o, i) => { for (const a of o.preview?.arrows || []) arrows.push({ ...a, color: COLORS[i % COLORS.length], label: String(i + 1), width: 2.5 }); });
-  D.renderer.overlay.arrows = arrows;
-  $$('#dPanel .opt').forEach((b) => b.addEventListener('click', () => {
-    const o = sit.options.find((x) => x.id === b.dataset.id);
-    const i = sit.options.indexOf(o);
-    D.after = (o.preview?.arrows || []).map((a) => ({ ...a, color: COLORS[i % COLORS.length], width: 3 }));
-    D.choiceId = o.id;
-    D.run.choose(o.id);
-    $('#dPanel').innerHTML = `<div class="d-sit"><span class="kicker">Votre choix</span><p><b>${esc(o.label)}</b></p></div>`;
-  }));
-}
-
-async function showDrillResult() {
-  const { run, cur } = D;
-  const res = run.result;
-  const score = res.score ?? 0.4;
-  if (cur.phase === 'tech') {
-    recordTech(career.detection, { templateId: cur.templateId, title: cur.title, score, text: res.text, choice: run.choice, simulated: false });
-    persist();
-    $('#dPanel').innerHTML = `<div class="result"><div class="res-score ${score >= 0.6 ? 'ok' : score < 0.4 ? 'ko' : ''}">${Math.round(score * 100)}</div>
-      <div><span class="kicker">Résultat de l’atelier</span><p>${esc(res.text)}</p></div></div>
-      <button class="primary big" id="dNext">Continuer</button>`;
-  } else {
-    $('#dPanel').innerHTML = `<div class="result"><div class="res-score">…</div><div><span class="kicker">Ce qui s’est passé</span><p>${esc(res.text)}</p><p class="hint">Les recruteurs rejouent la situation avec les autres options…</p></div></div>`;
-    await nextFrame();
-    const rep = tacticRep(career.detection, career.profile, D?.choiceId ?? run.choice?.id);
-    recordTactic(career.detection, rep);
-    persist();
-    if (!D) return;
-    const ev = rep.eval;
-    $('#dPanel').innerHTML = `<div class="result"><div class="res-score ${rep.reading >= 0.6 ? 'ok' : rep.reading < 0.4 ? 'ko' : ''}">${Math.round(rep.reading * 100)}</div>
-      <div><span class="kicker">Lecture du jeu</span><p>${esc(res.text)}</p></div></div>
-      ${ev ? `<div class="cf"><span class="lbl-s">Même situation, autres choix (moyenne sur plusieurs suites)</span>
-        ${ev.options.map((o) => `<div class="cf-row ${o.id === rep.choice ? 'mine' : ''}"><span>${esc(o.label)}${o.id === rep.choice ? ' · votre choix' : ''}</span><div class="track"><i style="width:${Math.round(o.mean * 100)}%"></i></div><b>${Math.round(o.mean * 100)}</b></div>`).join('')}
-        <p class="hint">${ev.best - ev.worst < 0.08 ? 'Les options se valaient : la situation n’était pas décisive.' : rep.choice === ev.options.slice().sort((a, b) => b.mean - a.mean)[0].id ? 'Vous avez trouvé la meilleure réponse.' : `Meilleure réponse ici : ${esc(rep.bestLabel)}.`}</p></div>` : ''}
-      <button class="primary big" id="dNext">Continuer</button>`;
-  }
-  $('#dNext').addEventListener('click', () => { stopDrill(); renderHub(); showScreen('hub'); });
 }
 
 // ================================================================ propositions
@@ -592,15 +522,17 @@ function renderAcademy() {
         <div><small>Philosophie</small><b>${esc(ac.philosophy)}</b></div>
         <div><small>Installations</small><b>${esc(ac.facilities)}</b></div>
       </div>
-      <div class="card soon-card"><span class="kicker">Saison 1 · Semaine 1</span><h3>La suite arrive</h3>
-        <p>Entraînements, concurrence au poste, matchs du week-end et progression : la première saison sera jouable dans une prochaine version. Votre carrière est sauvegardée et reprendra ici.</p></div>
+      <div class="card soon-card"><span class="kicker">Saison 1 · Semaine 1</span><h3>Huit semaines pour s’imposer</h3>
+        <p>Entraînements, concurrence au poste, sélection du vendredi, matchs du week-end : votre place se gagne semaine après semaine.</p>
+        <button class="primary big" id="aStart">Commencer la première semaine</button></div>
       <div class="timeline">${career.log.map((l) => `<div>${esc(l.text)}</div>`).join('')}</div>
       <div class="btn-row"><button class="ghost" data-home>Accueil</button><button class="ghost danger" id="aReset">Effacer la carrière</button></div>
     </div>`;
   bindHome($('#academy'));
+  $('#aStart').addEventListener('click', () => { career = ensureSeason(career); persist(); route(); });
   $('#aReset').addEventListener('click', () => {
     if (!confirm('Effacer définitivement cette carrière ?')) return;
-    clearSave(storage); career = null; renderHome(); showScreen('home');
+    deleteCareer(careerId, storage); career = null; careerId = null; renderHome(); showScreen('home');
   });
 }
 
@@ -613,8 +545,13 @@ export function initCareerUI(h) {
   setupBack.textContent = '‹ Accueil';
   setupBack.addEventListener('click', () => { renderHome(); showScreen('home'); });
   $('#setup .setup-wrap')?.prepend(setupBack);
+  initSeasonUI({
+    getCareer: () => career, persist, showScreen, flash, busy,
+    startMatch: (o) => hooks.startMatch(o),
+    goHome: () => { persist(); renderHome(); showScreen('home'); },
+  });
   renderHome();
   showScreen('home');
   // Accès pour les tests de fumée.
-  window.__career = { get state() { return career; }, route, renderHome, storage: () => storage, ACADEMIES };
+  window.__career = { get state() { return career; }, get id() { return careerId; }, route, renderHome, storage: () => storage, ACADEMIES };
 }
