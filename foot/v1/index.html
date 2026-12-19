@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#0b111b">
+  <title>Couloir gauche — V1 (archive)</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- ================= V1 : carrière ================= -->
+  <section id="home" class="screen scene-screen active" aria-label="Accueil"></section>
+  <section id="create" class="screen scene-screen" aria-label="Création du joueur"></section>
+  <section id="hub" class="screen scene-screen" aria-label="Journée de détection"></section>
+  <section id="drill" class="screen" aria-label="Atelier"></section>
+  <section id="offers" class="screen scene-screen" aria-label="Propositions"></section>
+  <section id="academy" class="screen scene-screen" aria-label="Centre de formation"></section>
+  <section id="stories" class="screen scene-screen" aria-label="Histoires"></section>
+
+  <!-- ================= Avant-match (match rapide / prologue de Noé Varenne) ================= -->
+  <section id="setup" class="screen" aria-label="Avant-match">
+    <div class="setup-wrap">
+      <header class="brand">
+        <div class="brand-mark">◤</div>
+        <div>
+          <h1>Couloir gauche</h1>
+          <p class="sub">Match rapide — vous incarnez Noé Varenne, latéral gauche de l’Étoile de Mirevent.</p>
+        </div>
+      </header>
+
+      <div class="card me-card" id="meCard"></div>
+
+      <h2 class="h2">Adversaire</h2>
+      <div class="opponents" id="opponents" role="radiogroup" aria-label="Adversaire"></div>
+
+      <div class="card briefing" id="briefing"></div>
+
+      <h2 class="h2">Réglages</h2>
+      <div class="card settings">
+        <label class="field"><span>Durée</span>
+          <div class="seg" id="segDuration" role="radiogroup">
+            <button data-v="300">Express 2×5′</button>
+            <button data-v="900" class="on">Courte 2×15′</button>
+            <button data-v="2700">Complète 2×45′</button>
+          </div>
+        </label>
+        <label class="field"><span>Rythme du match</span>
+          <div class="seg" id="segRhythm" role="radiogroup">
+            <button data-v="tempsforts" class="on">Temps forts</button>
+            <button data-v="immersif">Immersif</button>
+            <button data-v="complet">Complet</button>
+          </div>
+          <small class="hint" id="rhythmHint">90′ en 4 à 6 minutes : accéléré loin de vous, ralenti progressif avant chacune de vos décisions.</small>
+        </label>
+        <label class="field"><span>Situations interactives</span>
+          <div class="seg" id="segLevel" role="radiogroup">
+            <button data-v="off">Aucune</button>
+            <button data-v="key" class="on">Clés</button>
+            <button data-v="all">Fréquentes</button>
+          </div>
+        </label>
+        <label class="field"><span>Temps pour décider</span>
+          <div class="seg" id="segTimer" role="radiogroup">
+            <button data-v="5">5 s</button>
+            <button data-v="8" class="on">8 s</button>
+            <button data-v="14">14 s</button>
+            <button data-v="0">Sans limite</button>
+          </div>
+        </label>
+        <label class="field"><span>Aides à la décision</span>
+          <div class="seg" id="segHints" role="radiogroup">
+            <button data-v="1" class="on">Affichées</button>
+            <button data-v="0">Masquées</button>
+          </div>
+          <small class="hint">Risque estimé, respect des consignes et choix instinctif (★). Modifiable en match.</small>
+        </label>
+        <label class="field"><span>Graine du match</span>
+          <div class="seed-row"><input id="seed" inputmode="numeric" autocomplete="off" aria-label="Graine"><button id="seedRnd" class="ghost" type="button">Aléatoire</button></div>
+        </label>
+      </div>
+      <button id="startBtn" class="primary big">Entrer sur le terrain</button>
+      <p class="fine">Équipes et joueurs fictifs. Simulation continue : aucun résultat n’est écrit à l’avance.</p>
+    </div>
+  </section>
+
+  <!-- ================= Match ================= -->
+  <section id="match" class="screen" aria-label="Match">
+    <header class="topbar">
+      <div class="scoreboard">
+        <div class="team home"><i class="kit" id="kitH"></i><b id="nameH">EDM</b></div>
+        <div class="score"><span id="scoreH">0</span><em>–</em><span id="scoreA">0</span></div>
+        <div class="team away"><b id="nameA">ADV</b><i class="kit" id="kitA"></i></div>
+        <div class="clock" id="clock">0′</div>
+      </div>
+      <div class="rating-chip" id="ratingChip" title="Votre note en direct"><small>Note</small><b id="ratingVal">6.0</b><i id="ratingTrend"></i></div>
+    </header>
+
+    <div class="stage">
+      <div class="pitch-wrap" id="pitchWrap">
+        <canvas id="pitch" aria-label="Terrain"></canvas>
+        <div class="toast" id="toast" aria-live="polite"></div>
+        <div class="paused-badge" id="pausedBadge">PAUSE</div>
+        <div class="pace-badge" id="paceBadge" aria-live="off"></div>
+        <div class="call-status" id="callStatus" aria-live="polite"></div>
+        <div class="order-menu" id="orderMenu" role="menu" aria-label="Ordres"></div>
+        <div class="notes" id="notes" aria-live="polite"></div>
+        <div class="replay-bar" id="replayBar"><span>⟲ Revoir</span><button id="replayStop" type="button">Retour au choix</button></div>
+      </div>
+
+      <aside class="panel">
+        <nav class="tabs" role="tablist">
+          <button data-tab="feed" class="on" role="tab">Direct</button>
+          <button data-tab="you" role="tab">Vous</button>
+          <button data-tab="stats" role="tab">Stats</button>
+          <button data-tab="plan" role="tab">Consignes</button>
+        </nav>
+        <div class="tab feed on" id="tab-feed"><ol id="feed"></ol></div>
+        <div class="tab" id="tab-you"></div>
+        <div class="tab" id="tab-stats"></div>
+        <div class="tab" id="tab-plan"></div>
+      </aside>
+    </div>
+
+    <footer class="controls">
+      <div class="ctrl-group">
+        <span class="lbl">Vitesse</span>
+        <div class="seg speed" id="segSpeed"></div>
+        <button class="toggle mini" id="rhythmBtn" title="Changer de rythme">Temps forts</button>
+      </div>
+      <div class="ctrl-group">
+        <span class="lbl">Posture</span>
+        <div class="seg posture" id="segPosture">
+          <button data-v="prudent">Prudent</button>
+          <button data-v="equilibre">Équilibré</button>
+          <button data-v="offensif">Offensif</button>
+        </div>
+      </div>
+      <div class="ctrl-group actions">
+        <button class="toggle" id="tightBtn" aria-pressed="false">Marquage serré</button>
+        <button class="toggle" id="hintsBtn" aria-pressed="true" title="Afficher les aides à la décision">Aides</button>
+        <button class="call" id="callBtn">Demander le ballon</button>
+      </div>
+    </footer>
+
+    <!-- Feuille de décision -->
+    <div class="sheet" id="sheet" role="dialog" aria-modal="false" aria-labelledby="sheetTitle">
+      <div class="sheet-head">
+        <div>
+          <div class="sheet-kicker" id="sheetKicker"></div>
+          <h3 id="sheetTitle"></h3>
+          <p id="sheetText"></p>
+        </div>
+        <div class="sheet-side">
+          <div class="timer"><i id="timerBar"></i></div>
+          <button class="ghost replay" id="replayBtn" type="button" title="Revoir les secondes précédant la décision (R)">⟲ Revoir</button>
+        </div>
+      </div>
+      <div class="options" id="sheetOptions"></div>
+      <p class="sheet-foot" id="sheetFoot">Sans choix, vous agirez à l’instinct. Touches 1–5.</p>
+    </div>
+
+    <!-- Mi-temps / fin -->
+    <div class="modal" id="modal" role="dialog" aria-modal="true">
+      <div class="modal-card" id="modalCard"></div>
+    </div>
+  </section>
+
+  <script type="module" src="src/ui/app.js"></script>
+</body>
+</html>

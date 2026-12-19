@@ -16,7 +16,7 @@ export class PitchRenderer {
     this.flash = null;
     // Fenêtre de longueur affichée (repère de l'équipe vue) : tout le terrain
     // par défaut ; les ateliers (V1) zooment sur la zone de l'action.
-    this.u0 = 0; this.u1 = PITCH.L;
+    this.u0 = 0; this.u1 = PITCH.L; this.v0 = 0;
     this.resize();
   }
 
@@ -33,18 +33,27 @@ export class PitchRenderer {
     const margin = 3.5; // mètres autour du terrain
     const lenPx = this.portrait ? h : w;
     const widPx = this.portrait ? w : h;
-    // Fenêtre (ateliers) : si la largeur limite l'échelle, la fenêtre est
-    // allongée pour remplir l'écran, sans sortir du terrain.
     if (this.win) {
-      const sW = widPx / (PITCH.W + margin * 2);
-      const want = this.win.u1 - this.win.u0;
-      const fit = Math.min(PITCH.L, Math.max(want, lenPx / sW - margin * 2));
-      let a = (this.win.u0 + this.win.u1) / 2 - fit / 2, b = a + fit;
-      if (a < 0) { b -= a; a = 0; }
-      if (b > PITCH.L) { a -= b - PITCH.L; b = PITCH.L; }
-      this.u0 = Math.max(0, a); this.u1 = Math.min(PITCH.L, b);
+      // Fenêtre (ateliers, V1.1) : zoom sur la zone utile dans les deux sens,
+      // puis élargie pour remplir l'écran sans trop sortir du terrain.
+      const w0 = this.win;
+      const m = 2;
+      this.s = Math.min(lenPx / (w0.u1 - w0.u0 + m * 2), widPx / (w0.v1 - w0.v0 + m * 2));
+      const L = lenPx / this.s, Wd = widPx / this.s;
+      const fitRange = (c, size, lo, hi) => {
+        if (size >= hi - lo) return [(lo + hi) / 2 - size / 2, (lo + hi) / 2 + size / 2];
+        let a = c - size / 2, b = c + size / 2;
+        if (a < lo) { b += lo - a; a = lo; }
+        if (b > hi) { a -= b - hi; b = hi; }
+        return [a, b];
+      };
+      [this.u0, this.u1] = fitRange((w0.u0 + w0.u1) / 2, L, -3, PITCH.L + 3);
+      [this.v0, this.v1] = fitRange((w0.v0 + w0.v1) / 2, Wd, -3, PITCH.W + 3);
+      this.ox = 0; this.oy = 0;
+      return;
     }
-    const len = this.u1 - this.u0;
+    this.u0 = 0; this.u1 = PITCH.L; this.v0 = 0;
+    const len = PITCH.L;
     this.s = Math.min(lenPx / (len + margin * 2), widPx / (PITCH.W + margin * 2));
     const fieldL = len * this.s, fieldW = PITCH.W * this.s;
     if (this.portrait) { this.ox = (w - fieldW) / 2; this.oy = (h - fieldL) / 2; }
@@ -56,13 +65,13 @@ export class PitchRenderer {
     const dir = match.teams[this.viewTeam].dir;
     const u = dir > 0 ? x : PITCH.L - x;
     const v = dir > 0 ? y : PITCH.W - y;
-    if (this.portrait) return { x: this.ox + v * this.s, y: this.oy + (this.u1 - u) * this.s };
-    return { x: this.ox + (u - this.u0) * this.s, y: this.oy + v * this.s };
+    if (this.portrait) return { x: this.ox + (v - this.v0) * this.s, y: this.oy + (this.u1 - u) * this.s };
+    return { x: this.ox + (u - this.u0) * this.s, y: this.oy + (v - this.v0) * this.s };
   }
 
   /** Limite l'affichage à la bande [u0, u1] du terrain (repère de l'équipe vue). */
-  setWindow(u0 = 0, u1 = PITCH.L) {
-    this.win = { u0: Math.max(0, u0), u1: Math.min(PITCH.L, u1) };
+  setWindow(u0 = 0, u1 = PITCH.L, v0 = 0, v1 = PITCH.W) {
+    this.win = { u0, u1, v0, v1 };
     this.resize();
   }
 
@@ -70,15 +79,15 @@ export class PitchRenderer {
   unproject(match, sx, sy) {
     const dir = match.teams[this.viewTeam].dir;
     let u, v;
-    if (this.portrait) { v = (sx - this.ox) / this.s; u = this.u1 - (sy - this.oy) / this.s; }
-    else { u = (sx - this.ox) / this.s + this.u0; v = (sy - this.oy) / this.s; }
+    if (this.portrait) { v = (sx - this.ox) / this.s + this.v0; u = this.u1 - (sy - this.oy) / this.s; }
+    else { u = (sx - this.ox) / this.s + this.u0; v = (sy - this.oy) / this.s + this.v0; }
     return dir > 0 ? { x: u, y: v } : { x: PITCH.L - u, y: PITCH.W - v };
   }
 
   // Dessine dans le repère vue (u, v) via une fonction de projection locale.
   pv(u, v) {
-    if (this.portrait) return { x: this.ox + v * this.s, y: this.oy + (this.u1 - u) * this.s };
-    return { x: this.ox + (u - this.u0) * this.s, y: this.oy + v * this.s };
+    if (this.portrait) return { x: this.ox + (v - this.v0) * this.s, y: this.oy + (this.u1 - u) * this.s };
+    return { x: this.ox + (u - this.u0) * this.s, y: this.oy + (v - this.v0) * this.s };
   }
 
   drawPitch() {
@@ -156,6 +165,9 @@ export class PitchRenderer {
     this.drawPitch();
     // Ligne de hors-jeu de la défense adverse (discrète)
     if (this.overlay?.showLines) this.drawLines(match);
+    // V1.1 : zones tactiques et trajectoires sous les joueurs.
+    if (this.overlay?.zones) for (const z of this.overlay.zones) this.drawZone(match, z);
+    if (this.overlay?.paths) for (const pa of this.overlay.paths) this.drawPath(match, pa);
     if (this.overlay?.arrows) for (const a of this.overlay.arrows) this.drawArrow(match, a);
     const lerp = (p) => ({ x: p.prev.x + (p.pos.x - p.prev.x) * alpha, y: p.prev.y + (p.pos.y - p.prev.y) * alpha });
     const players = [];
@@ -174,6 +186,71 @@ export class PitchRenderer {
     if (focus?.ball) this.drawBallHalo(match, alpha, focus.k);
     this.drawBall(match, alpha);
     if (this.overlay?.rings) for (const r of this.overlay.rings) this.drawRing(match, r);
+    if (this.overlay?.tags) for (const t of this.overlay.tags) this.drawTag(match, t);
+  }
+
+  /** Zone tactique : disque ou rectangle translucide (repère monde), avec étiquette. */
+  drawZone(match, z) {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.fillStyle = z.fill || 'rgba(124,240,197,0.14)';
+    ctx.strokeStyle = z.color || 'rgba(124,240,197,0.6)';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash(z.dash === false ? [] : [4, 4]);
+    let lx, ly;
+    if (z.rect) {
+      const a = this.project(match, z.rect.x0, z.rect.y0), b = this.project(match, z.rect.x1, z.rect.y1);
+      const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y), w = Math.abs(b.x - a.x), h = Math.abs(b.y - a.y);
+      ctx.beginPath(); ctx.rect(x, y, w, h); ctx.fill(); ctx.stroke();
+      lx = x + w / 2; ly = y + h / 2;
+    } else {
+      const q = this.project(match, z.at.x, z.at.y);
+      ctx.beginPath(); ctx.arc(q.x, q.y, (z.radius || 3) * this.s, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      lx = q.x; ly = q.y;
+    }
+    if (z.label) {
+      ctx.setLineDash([]);
+      ctx.font = '800 11px Inter, system-ui, sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = z.color || '#7cf0c5';
+      ctx.fillText(z.label, lx, ly);
+    }
+    ctx.restore();
+  }
+
+  /** Trajectoire (ballon, course) : polyligne du repère monde. */
+  drawPath(match, pa) {
+    if (!pa.pts || pa.pts.length < 2) return;
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.strokeStyle = pa.color || 'rgba(255,255,255,0.8)';
+    ctx.lineWidth = pa.width || 2;
+    ctx.setLineDash(pa.dash ? [2, 5] : []);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    pa.pts.forEach((pt, i) => { const q = this.project(match, pt.x, pt.y); if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); });
+    ctx.stroke();
+    const last = this.project(match, pa.pts[pa.pts.length - 1].x, pa.pts[pa.pts.length - 1].y);
+    ctx.setLineDash([]);
+    ctx.fillStyle = pa.color || '#fff';
+    ctx.beginPath(); ctx.arc(last.x, last.y, 3.5, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
+  /** Étiquette de joueur (nom, rôle dans l'action). */
+  drawTag(match, t) {
+    const ctx = this.ctx;
+    const q = this.project(match, t.at.x, t.at.y);
+    ctx.save();
+    ctx.font = '700 10.5px Inter, system-ui, sans-serif';
+    const tw = ctx.measureText(t.text).width + 10;
+    const y = q.y + Math.max(9, this.s * 1.2) + 2;
+    ctx.fillStyle = t.bg || 'rgba(10,14,22,0.82)';
+    roundRect(ctx, q.x - tw / 2, y, tw, 16, 7); ctx.fill();
+    ctx.fillStyle = t.color || '#fff';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(t.text, q.x, y + 8.5);
+    ctx.restore();
   }
 
   drawLines(match) {

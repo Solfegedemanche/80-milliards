@@ -133,6 +133,8 @@ function startMatch(cfg = null) {
     level: c.level ?? settings.level, timeLimit: settings.timeLimit, hints: settings.hints, onLine: later(addFeed),
     homeClub: c.homeClub || null, awayClub: c.awayClub || null, slot: c.slot, player: c.player || null,
   });
+  // V1.1 : préparation propre à la carrière (consigne, entrée en jeu à la mi-temps).
+  if (c.prepare) c.prepare(S);
   queue = [];
   pres = new Presenter(S.match, S.human, { director: S.director });
   window.__presenter = pres;
