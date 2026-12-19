@@ -263,8 +263,12 @@ export class PlayerEvaluator {
     return w > 0 ? s / w : def;
   }
 
-  /** Fraction du match jouée (0–1). */
-  get played() { return clamp(this.playTime / (this.match.halfLength * 2), 0.03, 1); }
+  /**
+   * Temps joué, en fraction de 90 minutes simulées (0–1). V1 : les normes sont
+   * exprimées par 90′ ; rapporter les points à la durée configurée pénalisait
+   * les matchs courts (2×15′ : un tiers des actions pour la même norme).
+   */
+  get played() { return clamp(this.playTime / 5400, 0.02, 1); }
 
   /** Points normalisés → note 1–10 (6 = performance attendue, ±4 au maximum). */
   scale(kind) {
@@ -299,9 +303,12 @@ export class PlayerEvaluator {
     const st = this.match.stats.player.get(this.p.id);
     const s = this.subscores;
     const round = (x) => Math.round(x * 10) / 10;
+    const subscores = { consignes: round(s.consignes), placement: round(s.placement), defense: round(s.defense), ballon: round(s.ballon) };
     return {
+      family: 'FB',
       rating: this.rating,
-      subscores: { consignes: round(s.consignes), placement: round(s.placement), defense: round(s.defense), ballon: round(s.ballon) },
+      subscores,
+      axes: [['consignes', 'Consignes'], ['placement', 'Placement'], ['defense', 'Défense'], ['ballon', 'Ballon']].map(([key, label]) => ({ key, label, value: subscores[key] })),
       compliance: {
         posture: Math.round(this.ratio('posture', 1) * 100),
         tight: this.coach?.tightMarking ? Math.round(this.ratio('tight', 0) * 100) : null,

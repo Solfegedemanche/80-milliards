@@ -32,6 +32,8 @@ export function updateTeamTactics(match, team, traj) {
     // Porteur libre face au jeu : la ligne recule pour couper la profondeur.
     if (press < 0.3) line = Math.min(line, Math.max(11, ballU - 22));
   }
+  // Ordre de ligne donné par un défenseur incarné (V1) : monter ou reculer le bloc.
+  if (tac.lineOrder && tac.lineOrder.until > match.time) line = clamp(line + tac.lineOrder.du, 4.5, 62);
   if (ballU < line + 2) line = Math.max(4.5, Math.min(line, ballU - 1));
   // Mouvement progressif (la ligne « coulisse »).
   tac.lineU += (line - tac.lineU) * 0.3;

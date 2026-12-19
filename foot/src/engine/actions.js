@@ -328,6 +328,26 @@ function touchBall(match, p, gkHands, contactD = 0) {
       + clamp((tRead - 0.4) * 0.3, 0, 0.12) + (p.attrs.reflexes - 70) * 0.006;
     if (!isShot) pSave = 0.96 - Math.max(0, z - 2.2) * 0.3 + (p.attrs.handling - 70) * 0.004;
     pSave = clamp(pSave, 0.08, 0.98);
+    // Sortie aux poings (choix du gardien incarné, V1) : plus sûre qu'un captage
+    // dans la foule, mais le ballon reste en jeu.
+    if (!isShot && p.punchUntil > t) {
+      if (rng.chance(clamp(pSave + 0.03, 0.1, 0.99))) {
+        const out = p.team.dir;
+        const a = Math.atan2((ball.y < 34 ? -1 : 1) * rng.float(0.2, 0.9), out * rng.float(0.6, 1));
+        const s = rng.float(14, 19);
+        ball.vx = Math.cos(a) * s; ball.vy = Math.sin(a) * s; ball.vz = rng.float(4, 7);
+        ball.lastTouch = p;
+        ball.flight = { kind: 'loose', team: p.team, from: p, t0: t };
+        ball.contacts = new Set([p.id]);
+        p.touchCdUntil = t + 0.6;
+        p.punchUntil = -1;
+        match.events.emit({ type: 'clearance', t: match.clock(), player: p, punch: true });
+        return;
+      }
+      p.touchCdUntil = t + 0.6;
+      match.events.emit({ type: 'keeper_beaten', t: match.clock(), player: p, pSave, speed: sp, dBody, isShot, punch: true });
+      return;
+    }
     if (rng.chance(pSave)) {
       const pCatch = clamp(0.92 - Math.max(0, sp - 12) * 0.035 - Math.max(0, dBody - 0.8) * 0.3 + (p.attrs.handling - 70) * 0.006, 0.12, 0.97);
       if (isShot) match.events.emit({ type: 'save', t: match.clock(), player: p, shooter: flight.from, caught: false });

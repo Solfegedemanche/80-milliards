@@ -9,6 +9,8 @@ import { Presenter } from '../game/presenter.js';
 import { ordersAt, executeBallOrder } from '../control/orders.js';
 import { executeOption } from '../engine/ai/onball.js';
 import { FAMILY } from '../control/situations.js';
+import { roleLabel } from '../roles/roles.js';
+import { initCareerUI, showScreen } from './career-ui.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -44,6 +46,7 @@ let userPaused = false;  // pause demandée par le joueur (tous rythmes)
 let menu = null;         // menu d'ordres tactiles ouvert {orders, pt}
 let callTimer = null;
 let setSpeedUI = () => {};
+let ctx = null;           // V1 : match lancé par la carrière {cfg, onFinish, label}
 
 function randomSeed() { return Math.floor(Math.random() * 1e6); }
 
@@ -118,15 +121,17 @@ function initSetup() {
 }
 
 // ------------------------------------------------------------------ match
-function startMatch() {
-  $('#setup').classList.remove('active');
-  $('#match').classList.add('active');
+function startMatch(cfg = null) {
+  ctx = cfg;
+  showScreen('match');
   $('#feed').innerHTML = '';
   closeModal();
   hideSheet();
+  const c = ctx?.cfg || {};
   S = createSession({
-    opponent: settings.opponent, seed: settings.seed, halfLength: settings.halfLength,
-    level: settings.level, timeLimit: settings.timeLimit, hints: settings.hints, onLine: later(addFeed),
+    opponent: settings.opponent, seed: c.seed ?? settings.seed, halfLength: c.halfLength ?? settings.halfLength,
+    level: c.level ?? settings.level, timeLimit: settings.timeLimit, hints: settings.hints, onLine: later(addFeed),
+    homeClub: c.homeClub || null, awayClub: c.awayClub || null, slot: c.slot, player: c.player || null,
   });
   queue = [];
   pres = new Presenter(S.match, S.human, { director: S.director });
@@ -279,12 +284,12 @@ function addFeed(line) {
 function renderYou() {
   const rep = S.evaluator.report();
   const h = S.human;
-  const s = rep.subscores, st = rep.stats;
-  const row = (k, v) => `<div class="sub-row"><span>${k}</span><div class="track"><i style="width:${v * 10}%"></i></div><b>${fmt1(v)}</b></div>`;
+  const st = rep.stats;
+  const row = (k, v) => `<div class="sub-row"><span>${esc(k)}</span><div class="track"><i style="width:${v * 10}%"></i></div><b>${fmt1(v)}</b></div>`;
   const last = rep.highlights.slice(-6).reverse();
   $('#tab-you').innerHTML = `
     <div class="section-t">Note ${fmt1(rep.rating)} — détail</div>
-    ${row('Consignes', s.consignes)}${row('Placement', s.placement)}${row('Défense', s.defense)}${row('Ballon', s.ballon)}
+    ${rep.axes.map((a) => row(a.label, a.value)).join('')}
     <div class="section-t">Fraîcheur</div>
     <div class="stamina"><i style="width:${Math.round(h.stamina * 100)}%"></i></div>
     <div class="mini-stats">
@@ -536,7 +541,10 @@ function closeMenu() {
 }
 
 // ------------------------------------------------------------------ décisions
-const KICKER = { DUEL_1V1: 'Duel', TWO_V_ONE: '2 contre 1', PRESS_TRIGGER: 'Pressing', LAST_DEFENDER: 'Dernier défenseur', OVERLAP: 'Débordement', BOX_RUN: 'Appel dans la surface', COUNTER: 'Contre-attaque', TRANSITION: 'Transition', DEPTH: 'Profondeur', FAR_SIDE_CROSS: 'Centre adverse', ON_BALL: 'Ballon' };
+const KICKER = { DUEL_1V1: 'Duel', TWO_V_ONE: '2 contre 1', PRESS_TRIGGER: 'Pressing', LAST_DEFENDER: 'Dernier défenseur', OVERLAP: 'Débordement', BOX_RUN: 'Appel dans la surface', COUNTER: 'Contre-attaque', TRANSITION: 'Transition', DEPTH: 'Profondeur', FAR_SIDE_CROSS: 'Centre adverse', ON_BALL: 'Ballon',
+  GK_ONE_V_ONE: 'Face-à-face', GK_CROSS: 'Ballon aérien', GK_SWEEP: 'Profondeur', CB_DUEL: 'Duel', CB_STEP: 'Sortir ou rester', CB_COVER: 'Couverture', CB_BOX: 'Surface',
+  CB_LINE: 'Ligne défensive', MID_SCREEN: 'Écran', MID_PRESS: 'Pressing', MID_DROP: 'Relance', MID_SUPPORT: 'Soutien', MID_LATE_RUN: 'Projection', AM_POCKET: 'Entre les lignes',
+  W_RUN: 'Appel', W_TRACK: 'Repli', W_BOX: 'Second poteau', ST_RUN: 'Appel', ST_CROSS: 'Centre', ST_PRESS: 'Pressing', RECOVERY: 'Repli' };
 const COLORS = ['#ffe27a', '#7cf0c5', '#ff9b6b', '#9bb8ff', '#f0a6ff'];
 
 function showSheet(sit) {
@@ -643,8 +651,9 @@ function coachTalk(rep) {
   const st = S.match.stats.player.get(S.rival?.id || '') || null;
   if (c.posture < 60) return `« Je t’ai demandé d’être ${MENTALITIES[S.coach.mentality].label.toLowerCase()}. Respecte le plan. »`;
   if (c.tight != null && c.tight < 45) return '« Tu le laisses trop respirer. Colle-le ! »';
-  if (st && st.shots + st.keyPasses >= 3) return `« ${S.rival.name} fait trop de dégâts dans ton couloir. Ferme ! »`;
-  if (rep.subscores.placement < 5.5) return '« Ton placement n’est pas bon : reste aligné avec la ligne. »';
+  const fb = S.family === 'FB';
+  if (fb && st && st.shots + st.keyPasses >= 3) return `« ${S.rival.name} fait trop de dégâts dans ton couloir. Ferme ! »`;
+  if (rep.subscores.placement != null && rep.subscores.placement < 5.5) return fb ? '« Ton placement n’est pas bon : reste aligné avec la ligne. »' : '« Ton placement n’est pas bon : reprends ta place dans le bloc. »';
   if (rep.rating >= 7) return '« Très bien. Continue exactement comme ça. »';
   return '« Correct. Reste concentré, sois juste dans tes choix. »';
 }
@@ -655,7 +664,7 @@ function showHalftime() {
   openModal(`
     <div class="sheet-kicker">Mi-temps</div>
     <div class="final-score">${esc(m.teams[0].short)} ${m.score[0]} – ${m.score[1]} ${esc(m.teams[1].short)}</div>
-    <div class="big-rating"><div class="val">${fmt1(rep.rating)}</div><div><b>Votre première période</b><div class="verdict">Consignes ${fmt1(rep.subscores.consignes)} · Placement ${fmt1(rep.subscores.placement)} · Défense ${fmt1(rep.subscores.defense)} · Ballon ${fmt1(rep.subscores.ballon)}</div></div></div>
+    <div class="big-rating"><div class="val">${fmt1(rep.rating)}</div><div><b>Votre première période</b><div class="verdict">${rep.axes.map((a) => `${esc(a.label)} ${fmt1(a.value)}`).join(' · ')}</div></div></div>
     <div class="coach-say"><b>Le coach :</b> ${esc(coachTalk(rep))}</div>
     ${statsHtml()}
     <div class="btn-row"><button class="primary" id="resumeBtn">Seconde période</button></div>`);
@@ -682,16 +691,16 @@ function sparkline(tl) {
 function showReport() {
   if (!S) return;
   const m = S.match, rep = S.evaluator.report();
-  const s = rep.subscores, st = rep.stats;
-  const row = (k, v) => `<div class="sub-row"><span>${k}</span><div class="track"><i style="width:${v * 10}%"></i></div><b>${fmt1(v)}</b></div>`;
+  const st = rep.stats;
+  const row = (k, v) => `<div class="sub-row"><span>${esc(k)}</span><div class="track"><i style="width:${v * 10}%"></i></div><b>${fmt1(v)}</b></div>`;
   const hist = S.director.history.slice(-14).reverse();
   openModal(`
     <div class="sheet-kicker">${m.events.log.some((e) => e.type === 'fulltime' && e.abandoned) ? 'Match arrêté' : 'Coup de sifflet final'}</div>
     <div class="final-score">${esc(m.teams[0].short)} ${m.score[0]} – ${m.score[1]} ${esc(m.teams[1].short)}</div>
-    <div class="big-rating"><div class="val">${fmt1(rep.rating)}</div><div><b>${esc(S.human.name)}</b> · latéral gauche<div class="verdict">${verdictOf(rep.rating)}</div></div></div>
+    <div class="big-rating"><div class="val">${fmt1(rep.rating)}</div><div><b>${esc(S.human.name)}</b> · ${esc(roleLabel(S.human))}<div class="verdict">${verdictOf(rep.rating)}</div></div></div>
     ${sparkline(rep.timeline)}
     <div class="section-t">Composantes</div>
-    ${row('Consignes', s.consignes)}${row('Placement', s.placement)}${row('Défense', s.defense)}${row('Ballon', s.ballon)}
+    ${rep.axes.map((a) => row(a.label, a.value)).join('')}
     <div class="mini-stats">
       <div><b>${rep.compliance.posture}%</b><small>Posture respectée</small></div>
       <div><b>${rep.compliance.tight ?? '—'}${rep.compliance.tight != null ? '%' : ''}</b><small>Marquage serré</small></div>
@@ -708,23 +717,30 @@ function showReport() {
     ${hist.length ? `<div class="section-t">Vos décisions</div><div class="sit-list">${hist.map((h) => `<div><span>${esc(minute(h.t))} ${esc(h.label)}${h.auto ? ' (instinct)' : ''}</span><span class="${h.outcome?.good === true ? 'ok' : h.outcome?.good === false ? 'ko' : ''}">${esc(h.outcome?.text || '…')}</span></div>`).join('')}</div>` : ''}
     <div class="section-t">Statistiques du match</div>
     ${statsHtml()}
-    <div class="btn-row">
+    <div class="btn-row">${ctx?.onFinish
+    ? `<button class="primary" id="ctxBtn">${esc(ctx.label || 'Continuer')}</button>`
+    : `<button class="ghost" id="homeBtn">Accueil</button>
       <button class="ghost" id="againBtn">Rejouer (même graine)</button>
-      <button class="primary" id="newBtn">Nouveau match</button>
+      <button class="primary" id="newBtn">Nouveau match</button>`}
     </div>`);
+  if (ctx?.onFinish) {
+    $('#ctxBtn').addEventListener('click', () => { const done = ctx.onFinish; const sess = S; closeModal(); S = null; ctx = null; done(sess); });
+    return;
+  }
   $('#againBtn').addEventListener('click', () => { closeModal(); startMatch(); });
+  $('#homeBtn').addEventListener('click', () => { closeModal(); S = null; showScreen('home'); });
   $('#newBtn').addEventListener('click', () => {
     closeModal();
     S = null;
     settings.seed = randomSeed();
     $('#seed').value = settings.seed;
-    $('#match').classList.remove('active');
-    $('#setup').classList.add('active');
+    showScreen('setup');
   });
 }
 
 // ------------------------------------------------------------------ démarrage
 initSetup();
 initControls();
+initCareerUI({ startMatch: (cfg) => startMatch(cfg) });
 requestAnimationFrame(loop);
 window.__startMatch = (o = {}) => { Object.assign(settings, o); startMatch(); };

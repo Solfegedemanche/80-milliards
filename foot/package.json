@@ -1,8 +1,8 @@
 {
   "name": "foot-engine-v0",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
-  "description": "Prototype V0 du moteur de match d'un RPG de carrière footballistique original (latéral gauche jouable).",
+  "description": "RPG de carrière footballistique original : création du joueur, détection, centres de formation, moteur de match pour tous les postes.",
   "type": "module",
   "scripts": {
     "test": "node --test tests/*.test.js",

@@ -32,6 +32,7 @@ export class Player {
     this.nextOnBall = 0;
     this.runUntil = -1;       // appel en profondeur en cours
     this.diveUntil = -1;      // plongeon du gardien
+    this.punchUntil = -1;     // sortie aux poings demandée (gardien incarné)
     this.speedMul = 1;
     this.yellow = 0;
     this.sentOff = false;
