@@ -152,12 +152,12 @@ export class Match {
   }
 
   /** Faute : coup franc ou penalty, cartons. */
-  foul(offender, victim, { fromBehind = false } = {}) {
+  foul(offender, victim, { fromBehind = false, tactical = false } = {}) {
     if (this.phase !== 'play') return;
     const rng = this.rng;
     const vTeam = victim.team;
     const pos = { ...victim.pos };
-    this.events.emit({ type: 'foul', t: this.clock(), player: offender, victim, pos });
+    this.events.emit({ type: 'foul', t: this.clock(), player: offender, victim, pos, tactical });
     // Occasion manifeste ?
     const u = uOf(vTeam.dir, pos.x);
     const goalSide = offender.team.outfield.filter((d) => uOf(vTeam.dir, d.pos.x) > u + 1).length;
@@ -165,7 +165,8 @@ export class Match {
     const clearChance = u > 75 && goalSide === 0 && Math.abs(v - 34) < 20;
     let card = null;
     if (clearChance && rng.chance(0.35)) card = 'red';
-    else if (rng.chance(0.04 + (fromBehind ? 0.16 : 0) + (clearChance ? 0.4 : 0) + offender.attrs.aggression * 0.0006)) card = 'yellow';
+    // Faute tactique (volontaire, pour casser une attaque) : avertissement quasi systématique.
+    else if (tactical ? rng.chance(0.85) : rng.chance(0.04 + (fromBehind ? 0.16 : 0) + (clearChance ? 0.4 : 0) + offender.attrs.aggression * 0.0006)) card = 'yellow';
     if (card === 'yellow' && offender.yellow >= 1) card = 'red2';
     if (card) {
       if (card === 'yellow') offender.yellow++;
@@ -236,7 +237,12 @@ export class Match {
     if (this.finished || this.paused) return;
     this.time += dt;
     if (this.phase !== 'halftime') this.halfElapsed += dt;
-    for (const t of this.teams) for (const p of t.players) { p.prev.x = p.pos.x; p.prev.y = p.pos.y; p.now = this.time; }
+    const owner = this.ball.owner;
+    for (const t of this.teams) for (const p of t.players) {
+      p.prev.x = p.pos.x; p.prev.y = p.pos.y; p.now = this.time;
+      // Garde-fou : l'indicateur de possession suit toujours le ballon.
+      if (p.hasBall && owner !== p) p.hasBall = false;
+    }
     this.ball.prev = { x: this.ball.x, y: this.ball.y, z: this.ball.z };
 
     if (this.phase === 'goal') {
@@ -273,9 +279,10 @@ export class Match {
     for (const t of this.teams) {
       for (const p of t.players) {
         if (p.sentOff) continue;
-        if (p.hasBall && this.phase === 'play') continue;
+        if (this.ball.owner === p && this.phase === 'play') continue;
         if (this.time >= p.nextThink || force) {
           p.controller.think(this, p);
+          p.lastThink = this.time;
           const fast = p.assignment?.type === 'press' || p.assignment?.type === 'chase' || p.isGK;
           p.nextThink = this.time + (fast ? 0.12 : 0.22 + this.rng.next() * 0.12);
         }

@@ -37,6 +37,13 @@ export const INTENTS = {
   stayWinger: { label: 'Rester sur l’ailier', tag: 'safe' },
   counterReady: { label: 'Rester haut pour le contre', tag: 'offensive' },
   call: { label: 'Appel de balle', tag: 'offensive' },
+  boxrun: { label: 'Attaquer le second poteau', tag: 'offensive' },
+  edge: { label: 'Se placer en retrait', tag: 'safe' },
+  split: { label: 'Se placer entre les deux', tag: 'safe' },
+  harass: { label: 'Poursuivre et gêner', tag: 'safe' },
+  tacticalFoul: { label: 'Faute tactique', tag: 'risky' },
+  giveandgo: { label: 'Une-deux', tag: 'offensive' },
+  goto: { label: 'Déplacement ordonné', tag: 'safe' },
 };
 
 /**
@@ -98,7 +105,8 @@ export function intentPlan(match, p, it) {
       const offU = team.tac.offsideU - 0.7;
       if (it.kind === 'overlap') return { target: T(Math.min(Math.max(cu + 9, uOf(dir, p.pos.x)), offU), 4), pace: 'sprint', mode: 'overlap' };
       if (it.kind === 'underlap') return { target: T(Math.min(cu + 8, offU), 20), pace: 'sprint', mode: 'underlap' };
-      // Appel de balle : offrir une solution devant soi dans le couloir.
+      // Appel de balle : se démarquer vers l'espace libre choisi au moment de l'appel.
+      if (it.point) return { target: clampPitch(it.point), pace: dist(p.pos, it.point) > 3 ? 'sprint' : 'run', mode: 'call' };
       const pu = uOf(dir, p.pos.x);
       return { target: T(Math.min(Math.max(pu + 6, cu - 4), offU), clamp(vOf(dir, p.pos.y), 3, 14)), pace: 'sprint', mode: 'call' };
     }
@@ -138,6 +146,57 @@ export function intentPlan(match, p, it) {
       const z = shapeTarget(match, p, { forceDefense: true });
       return { target: T(team.tac.lineU, vOf(dir, z.y)), pace: 'run', mode: 'holdline' };
     }
+    case 'boxrun': {
+      if (match.possession !== team.index || oppCarrier) return null;
+      const offU = team.tac.offsideU - 0.6;
+      return { target: T(Math.min(96, offU), 27), pace: 'sprint', mode: 'boxrun' };
+    }
+    case 'edge':
+      if (match.possession !== team.index || oppCarrier) return null;
+      return { target: T(Math.min(86, team.tac.offsideU - 1), 23), pace: 'run', mode: 'edge' };
+    case 'giveandgo': {
+      if (match.possession !== team.index || oppCarrier) return null;
+      const offU = team.tac.offsideU - 0.6;
+      const from = it.from || p.pos;
+      const fu = uOf(dir, from.x), fv = vOf(dir, from.y);
+      return { target: T(Math.min(fu + 13, offU), clamp(fv + 3, 4, 30)), pace: 'sprint', mode: 'giveandgo' };
+    }
+    case 'split': {
+      // Entre le porteur et le second attaquant, côté but : retarder le 2 contre 1.
+      const c = oppCarrier, o = it.target;
+      if (!c || !o || o.sentOff) return null;
+      const mid = { x: (c.pos.x + o.pos.x) / 2, y: (c.pos.y + o.pos.y) / 2 };
+      const t = T(uOf(dir, mid.x) - 3, vOf(dir, mid.y));
+      return { target: t, pace: dist(p.pos, t) > 2 ? 'sprint' : 'run', mode: 'split' };
+    }
+    case 'harass': {
+      // Poursuite : on revient à hauteur, on ne tacle que si l'on est devant ou de côté.
+      const c = oppCarrier;
+      if (!c) return null;
+      const d = dist(p.pos, c.pos);
+      const ahead = uOf(dir, p.pos.x) <= uOf(dir, c.pos.x) + 0.3;
+      if (d < 1.7 && ahead && p.tackleCdUntil <= now && p.stunUntil <= now && !ball.inHands && !match.restartLock) attemptTackle(match, p, c, 'normal');
+      const toGoal = norm({ x: goal.x - c.pos.x, y: goal.y - c.pos.y });
+      return { target: clampPitch({ x: c.pos.x + toGoal.x * 1.2 + c.vel.x * 0.3, y: c.pos.y + toGoal.y * 1.2 + c.vel.y * 0.3 }), pace: 'sprint', mode: 'harass' };
+    }
+    case 'tacticalFoul': {
+      const c = oppCarrier;
+      if (!c) return null;
+      const d = dist(p.pos, c.pos);
+      if (d < 1.6 && p.stunUntil <= now && !match.restartLock && match.phase === 'play' && !it.preview) {
+        p.intent = null;
+        match.foul(p, c, { tactical: true, fromBehind: uOf(dir, p.pos.x) > uOf(dir, c.pos.x) });
+        return { target: { ...p.pos }, pace: 'jog', mode: 'foul' };
+      }
+      return { target: clampPitch({ x: c.pos.x + c.vel.x * 0.35, y: c.pos.y + c.vel.y * 0.35 }), pace: 'sprint', mode: 'tacticalFoul' };
+    }
+    case 'goto': {
+      if (!it.point) return null;
+      const d = dist(p.pos, it.point);
+      if (d < 1.2 && !it.arrivedAt) it.arrivedAt = now;
+      if (it.arrivedAt && now - it.arrivedAt > 1.5) return null;
+      return { target: clampPitch(it.point), pace: d > 8 ? 'sprint' : d > 2 ? 'run' : 'jog', mode: 'goto' };
+    }
     case 'farpost':
       return { target: T(3.2, 34 - PITCH.goalW / 2 - 1.2), pace: 'sprint', mode: 'farpost' };
     case 'counterReady':
@@ -170,10 +229,23 @@ export class HumanController {
 
   onBall(match, p, restart = null) {
     const opts = listOptions(match, p, { restart });
+    // Conduite ordonnée vers une zone (sélection tactile) : on continue tant que c'est jouable.
+    const ct = p.carryTo;
+    if (ct && !restart) {
+      const d = dist(p.pos, ct.point);
+      const blocked = opts.some((o) => o.type === 'takeon');
+      if (d > 2 && match.time < ct.until && !blocked) {
+        p.lastBallAuto = false;
+        return { type: 'dribble', dir: norm({ x: ct.point.x - p.pos.x, y: ct.point.y - p.pos.y }), point: ct.point, pSuccess: 0.8, value: 0, label: 'Conduite' };
+      }
+      p.carryTo = null;
+    }
     if (this.director) {
       const r = this.director.onBallDecision(match, p, opts, restart);
       if (r !== undefined) return r;
     }
+    p.lastBallAuto = true;   // décision prise par l'IA du joueur (instinct)
+    p.lastBallAutoAt = match.time;
     return instinctOption(match, p, opts);
   }
 

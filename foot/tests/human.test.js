@@ -29,25 +29,28 @@ test('Situations interactives générées par le moteur et résolues (mode autom
 });
 
 test('Une décision change réellement le comportement (dédoubler vs rester en soutien)', () => {
-  // Même match, on force la réponse aux situations de dédoublement.
+  // Même match, on force la réponse aux seules situations de dédoublement et on
+  // mesure la position du latéral 3 s après chaque choix.
   const avgAdvance = (choice) => {
-    const S = createSession({ opponent: 'corvelune', seed: 10, halfLength: 600, level: 'all', headless: true });
+    const S = createSession({ opponent: 'corvelune', seed: 10, halfLength: 1500, level: 'all', headless: true });
     const { match, director, human } = S;
+    const marks = [];
     match.autoResolve = () => {
       const sit = director.pending;
-      const o = sit.options.find((x) => x.id === choice) || sit.options.find((x) => x.id === sit.defaultId);
-      director.resolve(o.id);
+      const forced = sit.type === 'OVERLAP' && sit.options.find((x) => x.id === choice);
+      director.resolve(forced ? choice : sit.defaultId);
+      if (forced) marks.push({ at: match.time + 3, u0: uOf(human.team.dir, human.pos.x) });
     };
     let sum = 0, n = 0;
     match.addHook((m) => {
-      if (human.intent?.kind === choice) { sum += uOf(human.team.dir, human.pos.x); n++; }
+      for (const k of marks) if (!k.done && m.time >= k.at) { k.done = true; sum += uOf(human.team.dir, human.pos.x) - k.u0; n++; }
     });
     match.runToEnd();
     return { avg: n ? sum / n : 0, n };
   };
   const ov = avgAdvance('overlap'), su = avgAdvance('support');
-  assert.ok(ov.n > 40 && su.n > 40, `échantillons ${ov.n} ${su.n}`);
-  assert.ok(ov.avg > su.avg + 5, `dédoublement ${ov.avg.toFixed(1)} vs soutien ${su.avg.toFixed(1)}`);
+  assert.ok(ov.n >= 2 && su.n >= 2, `échantillons ${ov.n} ${su.n}`);
+  assert.ok(ov.avg > su.avg + 4, `progression dédoublement ${ov.avg.toFixed(1)} m vs soutien ${su.avg.toFixed(1)} m`);
 });
 
 test('Demander le ballon : appel enregistré quand l’équipe a le ballon', () => {

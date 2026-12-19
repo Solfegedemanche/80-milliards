@@ -41,7 +41,6 @@ export function listOptions(match, p, { restart = null } = {}) {
   const rType = restart?.type || null;
   const opts = [];
   const now = match.time;
-  const call = match.callForBall && match.callForBall.until > now ? match.callForBall.player : null;
 
   // ---------- Tir ----------
   const goal = attackGoal(dir);
@@ -67,13 +66,19 @@ export function listOptions(match, p, { restart = null } = {}) {
     const rv = r.vel;
     // Passe dans la course (anticipation du déplacement du receveur).
     const tEst = d0 / 14;
-    const lead = { x: clamp(r.pos.x + rv.x * tEst * 0.7, 2, PITCH.L - 2), y: clamp(r.pos.y + rv.y * tEst * 0.7, 2, PITCH.W - 2) };
+    let lead = { x: clamp(r.pos.x + rv.x * tEst * 0.7, 2, PITCH.L - 2), y: clamp(r.pos.y + rv.y * tEst * 0.7, 2, PITCH.W - 2) };
+    // Un joueur qui se démarque vers un point précis (appel) : on vise ce point.
+    if (r.intent?.point) {
+      const dp = dist(r.pos, r.intent.point), reach = Math.min(dp, 6.5 * tEst);
+      if (dp > 0.5) lead = { x: r.pos.x + ((r.intent.point.x - r.pos.x) / dp) * reach, y: r.pos.y + ((r.intent.point.y - r.pos.y) / dp) * reach };
+    }
     const d = dist(pos, lead);
     const tu = uOf(dir, lead.x), tv = vOf(dir, lead.y);
     const recvPress = pressureAt(lead, opp, 4);
     const base = threat(tu, tv) * (1 - Math.min(0.6, recvPress * 0.35));
     const prog = (tu - u) * 0.00012 * (0.6 + tempo);
-    const bonus = (call === r ? 0.025 : 0) + (r.slot.role === 'CB' && u < 35 ? 0 : 0);
+    // La demande de ballon n'ajoute AUCUN bonus ici : le porteur l'évalue à part (control/call.js).
+    const bonus = 0;
     if (d <= 40 && rType !== 'throw') {
       const va = clamp(3.5 + d * 0.1, 4, 8.5);
       const v0 = rollSpeedFor(d, va);
@@ -96,7 +101,7 @@ export function listOptions(match, p, { restart = null } = {}) {
     // Passe en profondeur pour un appel.
     if (!rType || rType === 'freekick') {
       const ru = uOf(dir, r.pos.x);
-      const running = r.runUntil > now || r.slot.line === 'F' || r.intent?.kind === 'overlap';
+      const running = r.runUntil > now || r.slot.line === 'F' || ['overlap', 'underlap', 'giveandgo', 'boxrun'].includes(r.intent?.kind);
       if (running && ru > u - 3 && ru > 45 && r.slot.line !== 'G') {
         for (const depth of [9, 15]) {
           const pu = clamp(ru + depth, 0, PITCH.L - 4);
