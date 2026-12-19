@@ -1,0 +1,297 @@
+// Rendu Canvas 2D du terrain, des joueurs et du ballon.
+// Orientation automatique : paysage (attaque vers la droite) sur ordinateur,
+// portrait (attaque vers le haut) sur smartphone. La vue est toujours celle
+// de l'équipe du joueur humain : son latéral gauche est donc toujours à gauche
+// de l'écran en portrait, en haut en paysage.
+import { PITCH } from '../core/constants.js';
+
+export class PitchRenderer {
+  constructor(canvas, { viewTeam = 0, highlightId = null } = {}) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.viewTeam = viewTeam;
+    this.highlightId = highlightId;
+    this.portrait = false;
+    this.overlay = null;   // {arrows:[{from,to,color,dash,label}], rings:[...]}
+    this.flash = null;
+    this.resize();
+  }
+
+  resize() {
+    const c = this.canvas;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    const r = c.getBoundingClientRect();
+    const w = Math.max(10, r.width), h = Math.max(10, r.height);
+    c.width = Math.round(w * dpr);
+    c.height = Math.round(h * dpr);
+    this.dpr = dpr;
+    this.w = w; this.h = h;
+    this.portrait = h > w * 1.05;
+    const margin = 3.5; // mètres autour du terrain
+    const lenPx = this.portrait ? h : w;
+    const widPx = this.portrait ? w : h;
+    this.s = Math.min(lenPx / (PITCH.L + margin * 2), widPx / (PITCH.W + margin * 2));
+    const fieldL = PITCH.L * this.s, fieldW = PITCH.W * this.s;
+    if (this.portrait) { this.ox = (w - fieldW) / 2; this.oy = (h - fieldL) / 2; }
+    else { this.ox = (w - fieldL) / 2; this.oy = (h - fieldW) / 2; }
+  }
+
+  /** Repère monde → repère de l'équipe vue → écran. */
+  project(match, x, y) {
+    const dir = match.teams[this.viewTeam].dir;
+    const u = dir > 0 ? x : PITCH.L - x;
+    const v = dir > 0 ? y : PITCH.W - y;
+    if (this.portrait) return { x: this.ox + v * this.s, y: this.oy + (PITCH.L - u) * this.s };
+    return { x: this.ox + u * this.s, y: this.oy + v * this.s };
+  }
+
+  /** Écran → monde (pour les interactions). */
+  unproject(match, sx, sy) {
+    const dir = match.teams[this.viewTeam].dir;
+    let u, v;
+    if (this.portrait) { v = (sx - this.ox) / this.s; u = PITCH.L - (sy - this.oy) / this.s; }
+    else { u = (sx - this.ox) / this.s; v = (sy - this.oy) / this.s; }
+    return dir > 0 ? { x: u, y: v } : { x: PITCH.L - u, y: PITCH.W - v };
+  }
+
+  // Dessine dans le repère vue (u, v) via une fonction de projection locale.
+  pv(u, v) {
+    if (this.portrait) return { x: this.ox + v * this.s, y: this.oy + (PITCH.L - u) * this.s };
+    return { x: this.ox + u * this.s, y: this.oy + v * this.s };
+  }
+
+  drawPitch() {
+    const ctx = this.ctx, s = this.s;
+    const { L, W } = PITCH;
+    ctx.save();
+    // Fond
+    const bg = ctx.createLinearGradient(0, 0, 0, this.h);
+    bg.addColorStop(0, '#0d3b24');
+    bg.addColorStop(1, '#0a2e1c');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, this.w, this.h);
+    // Bandes de tonte
+    const n = 14;
+    for (let i = 0; i < n; i++) {
+      const a = this.pv((L / n) * i, 0), b = this.pv((L / n) * (i + 1), W);
+      ctx.fillStyle = i % 2 ? '#1f7a45' : '#22844b';
+      ctx.fillRect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y));
+    }
+    // Vignettage léger
+    const vg = ctx.createRadialGradient(this.w / 2, this.h / 2, Math.min(this.w, this.h) * 0.2, this.w / 2, this.h / 2, Math.max(this.w, this.h) * 0.75);
+    vg.addColorStop(0, 'rgba(0,0,0,0)');
+    vg.addColorStop(1, 'rgba(0,0,0,0.28)');
+    ctx.fillStyle = vg;
+    ctx.fillRect(0, 0, this.w, this.h);
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.82)';
+    ctx.lineWidth = Math.max(1, s * 0.12);
+    const line = (pts) => { ctx.beginPath(); pts.forEach((p, i) => { const q = this.pv(p[0], p[1]); i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y); }); ctx.stroke(); };
+    line([[0, 0], [L, 0], [L, W], [0, W], [0, 0]]);
+    line([[L / 2, 0], [L / 2, W]]);
+    const c = this.pv(L / 2, W / 2);
+    ctx.beginPath(); ctx.arc(c.x, c.y, PITCH.centerR * s, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.beginPath(); ctx.arc(c.x, c.y, Math.max(1.5, s * 0.25), 0, Math.PI * 2); ctx.fill();
+    for (const end of [0, L]) {
+      const sg = end === 0 ? 1 : -1;
+      const by = (W - PITCH.boxW) / 2, sy = (W - PITCH.sixW) / 2;
+      line([[end, by], [end + sg * PITCH.boxL, by], [end + sg * PITCH.boxL, W - by], [end, W - by]]);
+      line([[end, sy], [end + sg * PITCH.sixL, sy], [end + sg * PITCH.sixL, W - sy], [end, W - sy]]);
+      const ps = this.pv(end + sg * PITCH.penSpot, W / 2);
+      ctx.beginPath(); ctx.arc(ps.x, ps.y, Math.max(1.5, s * 0.22), 0, Math.PI * 2); ctx.fill();
+      // Arc de surface
+      ctx.beginPath();
+      const steps = 24;
+      let started = false;
+      for (let i = 0; i <= steps; i++) {
+        const a = -Math.PI / 2 + (Math.PI * i) / steps;
+        const u = end + sg * (PITCH.penSpot + Math.cos(a) * PITCH.centerR);
+        const v = W / 2 + Math.sin(a) * PITCH.centerR;
+        if (sg * (u - end) < PITCH.boxL) { started = false; continue; }
+        const q = this.pv(u, v);
+        if (!started) { ctx.moveTo(q.x, q.y); started = true; } else ctx.lineTo(q.x, q.y);
+      }
+      ctx.stroke();
+      // But
+      const g1 = this.pv(end - sg * 1.6, W / 2 - PITCH.goalW / 2), g2 = this.pv(end, W / 2 + PITCH.goalW / 2);
+      ctx.fillStyle = 'rgba(255,255,255,0.18)';
+      ctx.fillRect(Math.min(g1.x, g2.x), Math.min(g1.y, g2.y), Math.abs(g2.x - g1.x), Math.abs(g2.y - g1.y));
+      ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+      ctx.strokeRect(Math.min(g1.x, g2.x), Math.min(g1.y, g2.y), Math.abs(g2.x - g1.x), Math.abs(g2.y - g1.y));
+      ctx.strokeStyle = 'rgba(255,255,255,0.82)';
+    }
+    // Arcs de coin
+    for (const [cu, cv, a0] of [[0, 0, 0], [L, 0, Math.PI / 2], [L, W, Math.PI], [0, W, -Math.PI / 2]]) {
+      const q = this.pv(cu, cv);
+      ctx.beginPath(); ctx.arc(q.x, q.y, s * 1, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  draw(match, alpha = 1) {
+    const ctx = this.ctx;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    this.drawPitch();
+    // Ligne de hors-jeu de la défense adverse (discrète)
+    if (this.overlay?.showLines) this.drawLines(match);
+    if (this.overlay?.arrows) for (const a of this.overlay.arrows) this.drawArrow(match, a);
+    const lerp = (p) => ({ x: p.prev.x + (p.pos.x - p.prev.x) * alpha, y: p.prev.y + (p.pos.y - p.prev.y) * alpha });
+    const players = [];
+    for (const t of match.teams) for (const p of t.players) if (!p.sentOff) players.push(p);
+    // Ombres et corps
+    for (const p of players) this.drawPlayer(match, p, lerp(p));
+    this.drawBall(match, alpha);
+    if (this.overlay?.rings) for (const r of this.overlay.rings) this.drawRing(match, r);
+  }
+
+  drawLines(match) {
+    const ctx = this.ctx;
+    const t = match.teams[this.viewTeam];
+    const lineU = t.tac.lineU;
+    const a = this.pv(lineU, 0), b = this.pv(lineU, PITCH.W);
+    ctx.save();
+    ctx.setLineDash([4, 6]);
+    ctx.strokeStyle = 'rgba(120,200,255,0.35)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    ctx.restore();
+  }
+
+  drawPlayer(match, p, pos) {
+    const ctx = this.ctx, s = this.s;
+    const q = this.project(match, pos.x, pos.y);
+    const r = Math.max(5, s * 0.95);
+    const col = p.team.colors;
+    const isHuman = p.id === this.highlightId;
+    ctx.save();
+    // Ombre
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    ctx.beginPath(); ctx.ellipse(q.x + r * 0.25, q.y + r * 0.35, r * 1.0, r * 0.7, 0, 0, Math.PI * 2); ctx.fill();
+    if (isHuman) {
+      const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 260);
+      ctx.strokeStyle = `rgba(255,255,255,${0.55 + pulse * 0.4})`;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.arc(q.x, q.y, r * (1.7 + pulse * 0.25), 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.12)';
+      ctx.beginPath(); ctx.arc(q.x, q.y, r * 1.7, 0, Math.PI * 2); ctx.fill();
+    }
+    // Direction du regard
+    const dir = match.teams[this.viewTeam].dir;
+    let fa = p.facing;
+    if (dir < 0) fa += Math.PI;
+    const fx = Math.cos(fa), fy = Math.sin(fa);
+    const sx = this.portrait ? fy : fx, sy = this.portrait ? -fx : fy;
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
+    ctx.beginPath();
+    ctx.moveTo(q.x + sx * r * 1.55, q.y + sy * r * 1.55);
+    ctx.lineTo(q.x - sy * r * 0.55 + sx * r * 0.9, q.y + sx * r * 0.55 + sy * r * 0.9);
+    ctx.lineTo(q.x + sy * r * 0.55 + sx * r * 0.9, q.y - sx * r * 0.55 + sy * r * 0.9);
+    ctx.fill();
+    // Corps
+    const g = ctx.createRadialGradient(q.x - r * 0.35, q.y - r * 0.35, r * 0.2, q.x, q.y, r);
+    g.addColorStop(0, lighten(p.isGK ? gkColor(p) : col.primary, 0.25));
+    g.addColorStop(1, p.isGK ? gkColor(p) : col.primary);
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(q.x, q.y, r, 0, Math.PI * 2); ctx.fill();
+    ctx.lineWidth = Math.max(1.2, r * 0.2);
+    ctx.strokeStyle = p.stunUntil > match.time ? '#ff5a5a' : col.secondary;
+    ctx.stroke();
+    // Numéro
+    ctx.fillStyle = p.isGK ? '#111' : col.text;
+    ctx.font = `700 ${Math.max(7, r * 1.05)}px Inter, system-ui, sans-serif`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(String(p.number), q.x, q.y + 0.5);
+    if (isHuman) {
+      const label = 'VOUS';
+      ctx.font = `800 ${Math.max(9, r * 0.95)}px Inter, system-ui, sans-serif`;
+      const tw = ctx.measureText(label).width + 10;
+      ctx.fillStyle = 'rgba(10,14,22,0.85)';
+      roundRect(ctx, q.x - tw / 2, q.y - r * 3.4 - 8, tw, 16, 8); ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.fillText(label, q.x, q.y - r * 3.4);
+    }
+    if (p.yellow && !p.sentOff) {
+      ctx.fillStyle = '#ffd400';
+      ctx.fillRect(q.x + r * 0.7, q.y - r * 1.3, r * 0.5, r * 0.7);
+    }
+    ctx.restore();
+  }
+
+  drawBall(match, alpha) {
+    const ctx = this.ctx, s = this.s, b = match.ball;
+    const x = b.prev.x + (b.x - b.prev.x) * alpha;
+    const y = b.prev.y + (b.y - b.prev.y) * alpha;
+    const z = (b.prev.z ?? 0) + ((b.z ?? 0) - (b.prev.z ?? 0)) * alpha;
+    const q = this.project(match, x, y);
+    const r = Math.max(3, s * 0.42) * (1 + z * 0.09);
+    ctx.save();
+    ctx.fillStyle = `rgba(0,0,0,${Math.max(0.12, 0.4 - z * 0.04)})`;
+    ctx.beginPath(); ctx.ellipse(q.x + z * s * 0.35, q.y + z * s * 0.45, r * 0.9, r * 0.6, 0, 0, Math.PI * 2); ctx.fill();
+    const g = ctx.createRadialGradient(q.x - r * 0.4, q.y - r * 0.4 - z * s * 0.2, r * 0.1, q.x, q.y - z * s * 0.2, r);
+    g.addColorStop(0, '#ffffff'); g.addColorStop(1, '#cfd6df');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(q.x, q.y - z * s * 0.2, r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.restore();
+  }
+
+  drawArrow(match, a) {
+    const ctx = this.ctx;
+    const p = this.project(match, a.from.x, a.from.y), q = this.project(match, a.to.x, a.to.y);
+    ctx.save();
+    ctx.strokeStyle = a.color || 'rgba(255,255,255,0.9)';
+    ctx.fillStyle = a.color || 'rgba(255,255,255,0.9)';
+    ctx.lineWidth = a.width || 2.5;
+    if (a.dash) ctx.setLineDash([6, 5]);
+    ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke();
+    ctx.setLineDash([]);
+    const ang = Math.atan2(q.y - p.y, q.x - p.x);
+    const h = 9;
+    ctx.beginPath();
+    ctx.moveTo(q.x, q.y);
+    ctx.lineTo(q.x - Math.cos(ang - 0.45) * h, q.y - Math.sin(ang - 0.45) * h);
+    ctx.lineTo(q.x - Math.cos(ang + 0.45) * h, q.y - Math.sin(ang + 0.45) * h);
+    ctx.fill();
+    if (a.label) {
+      ctx.font = '700 11px Inter, system-ui, sans-serif';
+      const tw = ctx.measureText(a.label).width + 10;
+      ctx.fillStyle = 'rgba(10,14,22,0.85)';
+      roundRect(ctx, q.x - tw / 2, q.y - 24, tw, 17, 8); ctx.fill();
+      ctx.fillStyle = a.color || '#fff';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(a.label, q.x, q.y - 15.5);
+    }
+    ctx.restore();
+  }
+
+  drawRing(match, r) {
+    const ctx = this.ctx;
+    const q = this.project(match, r.at.x, r.at.y);
+    ctx.save();
+    ctx.strokeStyle = r.color || '#ff6b6b';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath(); ctx.arc(q.x, q.y, (r.radius || 2) * this.s, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function gkColor(p) { return p.team.index === 0 ? '#8be04e' : '#c77dff'; }
+
+function lighten(hex, k) {
+  const n = parseInt(hex.slice(1), 16);
+  let r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  r = Math.round(r + (255 - r) * k); g = Math.round(g + (255 - g) * k); b = Math.round(b + (255 - b) * k);
+  return `rgb(${r},${g},${b})`;
+}
