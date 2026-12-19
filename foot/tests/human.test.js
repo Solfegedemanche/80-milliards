@@ -31,8 +31,14 @@ test('Situations interactives générées par le moteur et résolues (mode autom
 test('Une décision change réellement le comportement (dédoubler vs rester en soutien)', () => {
   // Même match, on force la réponse aux seules situations de dédoublement et on
   // mesure la position du latéral 3 s après chaque choix.
+  // V1.2 : plusieurs graines (un seul match donnait trop peu d'échantillons).
   const avgAdvance = (choice) => {
-    const S = createSession({ opponent: 'corvelune', seed: 10, halfLength: 1500, level: 'all', headless: true });
+    let sum = 0, n = 0;
+    for (const seed of [10, 11, 12]) { const r = advanceOnce(choice, seed); sum += r.sum; n += r.n; }
+    return { avg: n ? sum / n : 0, n };
+  };
+  const advanceOnce = (choice, seed) => {
+    const S = createSession({ opponent: 'corvelune', seed, halfLength: 1500, level: 'all', headless: true });
     const { match, director, human } = S;
     const marks = [];
     match.autoResolve = () => {
@@ -46,7 +52,7 @@ test('Une décision change réellement le comportement (dédoubler vs rester en 
       for (const k of marks) if (!k.done && m.time >= k.at) { k.done = true; sum += uOf(human.team.dir, human.pos.x) - k.u0; n++; }
     });
     match.runToEnd();
-    return { avg: n ? sum / n : 0, n };
+    return { sum, n };
   };
   const ov = avgAdvance('overlap'), su = avgAdvance('support');
   assert.ok(ov.n >= 2 && su.n >= 2, `échantillons ${ov.n} ${su.n}`);

@@ -13,6 +13,7 @@ import { uOf, vOf, toWorld, ownGoal } from '../core/frame.js';
 import { clamp, dist, norm, segmentDistance } from '../core/vec.js';
 import { attemptTackle, gainPossession } from '../engine/actions.js';
 import { interceptOf } from '../engine/analysis.js';
+import { chasePoint } from '../engine/ai/offball.js';
 import { shapeTarget } from '../engine/tactics.js';
 import { familyOf, sideWorld, sv, clampPitch } from './roles.js';
 
@@ -58,6 +59,10 @@ export const ROLE_INTENTS = {
   farPostRun: { label: 'Attaquer le second poteau', tag: 'offensive' },
   penSpot: { label: 'Se placer au point de penalty', tag: 'safe' },
   pressCurve: { label: 'Presser en fermant la passe', tag: 'risky' },
+  // V1.2
+  receive: { label: 'Premier contrôle', tag: 'safe' },
+  decoy: { label: 'Emmener son défenseur', tag: 'safe' },
+  intercept: { label: 'Anticiper la passe', tag: 'risky' },
 };
 
 /** Ligne (u) des défenseurs adverses et de leurs milieux, dans notre repère. */
@@ -88,7 +93,7 @@ export function smother(match, gk, c) {
   const rng = match.rng;
   const now = match.time;
   const fresh = c.controlUntil > now ? 0.14 : 0;
-  const pWin = clamp(0.44 + ((gk.attrs.diving + gk.attrs.reflexes) / 2 - 70) * 0.007 + (gk.attrs.positioning - 70) * 0.003
+  const pWin = clamp(0.44 + ((gk.attrs.gkRushing + gk.attrs.reflexes) / 2 - 70) * 0.007 + (gk.attrs.positioning - 70) * 0.003
     - (c.attrs.composure - 70) * 0.004 - (c.attrs.dribbling - 70) * 0.003 + fresh, 0.12, 0.86);
   const won = rng.chance(pWin);
   match.events.emit({ type: 'smother', t: match.clock(), player: gk, carrier: c, won, pWin });
@@ -368,6 +373,34 @@ export function roleIntentPlan(match, p, it) {
       }
       tryTackle(c, d, 1.75);
       return { target: clampPitch(t), pace: 'sprint', mode: 'press' };
+    }
+    // ------------------------------------------------------------ V1.2
+    case 'receive': {
+      const f = ball.flight;
+      if (ball.owner || !f || f.intended !== p) return null;
+      return { target: clampPitch(chasePoint(match, p)), pace: 'sprint', mode: 'receive' };
+    }
+    case 'decoy': {
+      if (match.possession !== team.index || oppCarrier) return null;
+      const c = ownCarrier;
+      if (!c || c === p) return null;
+      // Courir à l'opposé de la ligne de passe du porteur vers le but : le marqueur suit, l'espace s'ouvre.
+      const g = { x: dir > 0 ? PITCH.L : 0, y: PITCH.W / 2 };
+      const lane = norm({ x: g.x - c.pos.x, y: g.y - c.pos.y });
+      const side = (p.pos.x - c.pos.x) * lane.y - (p.pos.y - c.pos.y) * lane.x >= 0 ? 1 : -1;
+      const away = { x: lane.y * side, y: -lane.x * side };
+      const t = { x: p.pos.x + away.x * 9 + lane.x * 3, y: p.pos.y + away.y * 9 + lane.y * 3 };
+      return { target: clampPitch(t), pace: 'sprint', mode: 'decoy' };
+    }
+    case 'intercept': {
+      const f = ball.flight;
+      if (!ball.owner && f && f.team !== team && f.kind !== 'shot') return { target: clampPitch(chasePoint(match, p)), pace: 'sprint', mode: 'intercept' };
+      const c = oppCarrier;
+      const r = it.target;
+      if (!c || !r || r.sentOff) return null;
+      // Se placer sur la ligne de passe, au plus près du receveur, côté ballon.
+      const t = { x: r.pos.x + (c.pos.x - r.pos.x) * 0.25, y: r.pos.y + (c.pos.y - r.pos.y) * 0.25 };
+      return { target: clampPitch(t), pace: 'sprint', mode: 'intercept' };
     }
     default:
       return null;

@@ -100,6 +100,7 @@ test('Ordres tactiles : passe proposée au porteur, ordres limités hors ballon'
       checked++;
     } else if (m.ball.owner && m.ball.owner.team !== human.team && offChecked < 5) {
       const far = { x: human.pos.x + (human.team.dir > 0 ? 45 : -45), y: human.pos.y };
+      if (Math.abs(Math.max(1, Math.min(104, far.x)) - human.pos.x) <= 30) return; // point ramené dans le terrain : pas « lointain »
       const os = ordersAt(m, human, far);
       assert.ok(os.every((o) => o.disabled), 'déplacement trop lointain refusé');
       offChecked++;

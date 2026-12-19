@@ -23,6 +23,7 @@
 import { uOf, vOf } from '../core/frame.js';
 import { clamp, dist } from '../core/vec.js';
 import { shapeTarget, directOpponent } from '../engine/tactics.js';
+import { RATIO_NORMS, FB_NORM } from './norms.js';
 
 const short = (p) => p.name.split(' ').slice(-1)[0];
 
@@ -51,6 +52,8 @@ export class PlayerEvaluator {
     // Accumulateurs de placement / consignes (somme pondérée, poids).
     this.acc = { place: [0, 0], posture: [0, 0], tight: [0, 0], fit: [0, 0] };
     this.pts = { defense: 0, ballon: 0, decisive: 0 };
+    this.evid = { defense: 0, ballon: 0 }; // V1.2 : occasions réelles de contribuer
+    this.lastNeg = {};                     // V1.2 : pas de double pénalité dans une séquence
     this.highlights = [];
     this.recentFaults = [];   // erreurs récentes (pour « erreur menant à un but »)
     this.timeline = [];
@@ -175,7 +178,8 @@ export class PlayerEvaluator {
       case 'header': if (me && pu < 20) this.note('defense', 0.08, null, e); break;
       case 'dribble':
         if (e.defender === p) {
-          if (e.success) { this.note('defense', -0.4, `Éliminé par ${short(e.player)}`, e, { auto: intentAuto }); this.fault('éliminé en duel'); }
+          const u = uOf(p.team.dir, e.player.pos.x);
+          if (e.success) { this.note('defense', -0.4 * (u < 30 ? 1.15 : u < 55 ? 0.8 : 0.45), `Éliminé par ${short(e.player)}`, e, { auto: intentAuto }); this.fault('éliminé en duel'); }
           else this.note('defense', 0.3, 'Duel gagné', e);
         } else if (me) this.note('ballon', e.success ? 0.15 : -0.15, e.success ? 'Dribble réussi' : 'Dribble raté', e, { auto: ballAuto });
         break;
@@ -244,9 +248,15 @@ export class PlayerEvaluator {
   }
 
   note(kind, delta, text, e, { auto = false, offBall = false } = {}) {
+    if (delta < 0 && text) {
+      const last = this.lastNeg[text];
+      if (last != null && this.match.time - last < 5) return;
+      this.lastNeg[text] = this.match.time;
+    }
     // Conséquence négative d'une décision prise par l'IA (instinct) : atténuée.
     if (delta < 0 && auto) delta *= 0.5;
     this.pts[kind] += delta;
+    if (kind in this.evid) this.evid[kind] += Math.abs(delta) >= 0.05 ? 1 : 0.25;
     if (text) {
       const h = { t: e?.t ?? this.match.clock(), delta: Math.round(delta * 100) / 100, text: auto && delta < 0 ? `${text} (instinct)` : text, kind, offBall };
       this.highlights.push(h);
@@ -273,13 +283,18 @@ export class PlayerEvaluator {
   /** Points normalisés → note 1–10 (6 = performance attendue, ±4 au maximum). */
   scale(kind) {
     const f = this.played;
-    const { mean, sd } = NORM[kind];
+    const { mean, sd } = FB_NORM?.[kind] || NORM[kind];
     const z = (this.pts[kind] - mean * f) / (sd * Math.sqrt(f));
-    return clamp(6 + 3.6 * Math.tanh(z * 0.55), 1, 10);
+    const s = clamp(6 + 3.6 * Math.tanh(z * 0.55), 1, 10);
+    const ev = this.evid[kind] || 0;
+    return 6 + (s - 6) * (ev / (ev + 1.5));
   }
 
   get subscores() {
-    const placement = clamp(10 * this.ratio('place', 0.75) - 1.6, 1, 10);
+    const pn = RATIO_NORMS.FB?.placement;
+    const placement = pn && this.acc.place[1] >= 4
+      ? clamp(6 + 3.2 * Math.tanh(((this.ratio('place') - pn.mean) / Math.max(pn.sd, 0.035)) * 0.5), 1, 10)
+      : clamp(10 * this.ratio('place', 0.75) - 1.6, 1, 10);
     const parts = [[this.ratio('posture', 1), 0.45]];
     if (this.coach?.tightMarking) parts.push([this.ratio('tight', 0.7), 0.25]);
     if (this.acc.fit[1] > 0) parts.push([this.ratio('fit', 0.6), 0.3]);

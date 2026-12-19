@@ -3,6 +3,7 @@ import { PITCH } from '../core/constants.js';
 import { role } from '../tactics/roles.js';
 import { DEFAULT_TEAM_INSTRUCTIONS } from '../tactics/instructions.js';
 import { getFormation } from '../tactics/formations.js';
+import { completeAttrs } from './attrs.js';
 
 export class Player {
   constructor(data, team, slot, index) {
@@ -10,7 +11,9 @@ export class Player {
     this.index = index;
     this.name = data.name;
     this.number = data.number;
-    this.attrs = { ...data.attrs };
+    this.attrs = completeAttrs(data.attrs);
+    // Pied fort (V1.2) : fourni par le profil, sinon déduit du couloir.
+    this.foot = data.foot || (/^L(B|W|M|WB)$/.test(slot.id) && index % 3 !== 0 ? 'gauche' : index % 5 === 0 ? 'gauche' : 'droit');
     this.team = team;
     this.slot = slot;
     this.role = role(slot.role);

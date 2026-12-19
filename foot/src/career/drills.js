@@ -165,7 +165,61 @@ export const TEMPLATES = {
     brief: 'Leur latéral s’engouffre dans votre couloir. Le suivre ou rester haut pour le contre ?',
     cast: () => ({ ME: [60, 12], 'A:RB': [56, 8, { ball: true, vel: [-4, 0] }], 'A:RW': [38, 16], 'A:RCM': [50, 30], 'H:LB': [34, 11], 'H:LCM': [44, 26], 'H:LCB': [20, 28], 'H:GK': [3, 34] }),
   },
+
+  // ---------------------------------------------------------- V1.2 : ateliers d'entraînement
+  receiveTurn: {
+    title: 'Contrôle orienté', skill: 'Premier contrôle, orientation, jeu en une touche', judge: 'poss', expect: ['RECEIVE'], v12: true,
+    brief: 'Un partenaire vous transmet le ballon, un adversaire dans le dos. Choisissez votre contrôle avant que le ballon n’arrive.',
+    cast: (fam) => (fam === 'CB'
+      ? { ME: [22, 28], 'H:GK': [5, 34, { ball: true, hands: true, hold: true }], 'H:RCB': [20, 44], 'H:LB': [34, 6], 'H:DM': [34, 34], 'A:ST': [27, 30, { vel: [-2, 0] }], 'A:LW': [34, 46] }
+      : { ME: [48, 30], 'H:LCB': [30, 26, { ball: true, hold: true }], 'H:RCB': [30, 44], 'H:LB': [44, 6], 'H:ST': [70, 36], 'H:RCM': [52, 46], 'A:RCM': [51.5, 31, { vel: [-1.5, 0] }], 'A:DM': [58, 36], 'A:LCM': [45, 42] }),
+    script: [{ after: 'start', at: 0.25, act: 'passTo', by: (fam) => (fam === 'CB' ? 'H:GK' : 'H:LCB'), to: 'ME' }],
+  },
+  rondo: {
+    title: 'Conservation à une touche', skill: 'Passes courtes, pied faible, jeu rapide', judge: 'poss', onBall: true, v12: true,
+    brief: 'Petit espace, deux adversaires pressent. Gardez le ballon : chaque passe est jouée par le moteur et peut être coupée.',
+    cast: () => ({ ME: [46, 30, { ball: true, fresh: true }], 'H:LCM': [46, 20], 'H:RCM': [54, 34], 'H:DM': [40, 38], 'H:LB': [52, 14], 'A:RCM': [49.5, 28, { vel: [-2, 0.3] }], 'A:DM': [44, 26, { vel: [1, 0.5] }], 'A:LCM': [51, 38] }),
+  },
+  switchPlay: {
+    title: 'Renverser le jeu', skill: 'Passe longue, vision, côté faible', judge: 'poss', onBall: true, v12: true,
+    brief: 'Le bloc adverse a glissé de votre côté. Conserver court ou renverser vers l’aile libre ? La trajectoire est simulée.',
+    cast: () => ({ ME: [44, 18, { ball: true }], 'H:LB': [46, 5], 'H:LCM': [52, 24], 'H:RW': [62, 62], 'H:RB': [48, 60], 'H:ST': [70, 30], 'A:RCM': [48, 20, { vel: [-1.5, 0] }], 'A:RW': [44, 9], 'A:DM': [55, 26], 'A:LCM': [52, 34], 'A:RB': [64, 18], 'A:LB': [64, 46] }),
+  },
+  longShot: {
+    title: 'Frappe lointaine', skill: 'Tirs lointains, sang-froid', judge: 'att', onBall: true, v12: true,
+    brief: 'Le bloc adverse est bas et laisse de l’espace aux 25 mètres. Frapper, servir un partenaire ou temporiser ?',
+    cast: () => ({ ME: [76, 32, { ball: true, vel: [2, 0] }], 'H:ST': [92, 36], 'H:LW': [86, 10], 'A:LCB': [92, 31], 'A:RCB': [92, 40], 'A:DM': [86, 36], 'A:LB': [88, 16], 'A:GK': [102, 34] }),
+  },
+  volleyCross: {
+    title: 'Reprise de volée', skill: 'Volées, placement au point de penalty', judge: 'move', expect: ['ST_CROSS', 'MID_LATE_RUN', 'DECOY', 'AM_POCKET', 'W_RUN', 'ST_RUN', 'RECEIVE'], v12: true,
+    brief: 'Le centre va partir en retrait, à mi-hauteur. Où attaquer le ballon ? La reprise et l’arrêt sont simulés.',
+    cast: () => ({ ME: [82, 30, { vel: [1.5, 0] }], 'H:LW': [97, 6, { ball: true, hold: true }], 'A:RCB': [97, 34], 'A:LCB': [96, 41], 'A:RB': [96, 12], 'A:DM': [88, 33], 'A:GK': [102, 34] }),
+    script: [{ after: 'decision', at: 1, act: 'cross', by: 'H:LW' }, { after: 'start', at: 2.2, act: 'cross', by: 'H:LW' }],
+  },
+  readPass: {
+    title: 'Lire la passe', skill: 'Interceptions, anticipation', judge: 'def', expect: ['READ_PASS', 'MID_SCREEN', 'CB_STEP', 'CB_COVER', 'FAR_SIDE_CROSS', 'TRANSITION'], v12: true,
+    brief: 'Le milieu adverse lève la tête vers son attaquant. Couper la ligne, suivre l’homme ou rester en couverture ?',
+    cast: (fam) => (fam === 'CB'
+      ? { ME: [25, 30], 'H:RCB': [24, 42], 'H:GK': [3, 34], 'H:DM': [40, 40], 'A:RCM': [46, 28, { ball: true, hold: true }], 'A:ST': [31, 32, { vel: [-1, 0] }], 'A:LW': [32, 52] }
+      : fam === 'FB'
+        ? { ME: [30, 10], 'H:LCB': [20, 26], 'H:GK': [3, 34], 'H:LCM': [40, 22], 'A:RCM': [44, 26, { ball: true, hold: true }], 'A:RW': [34, 9, { vel: [-1, 0] }], 'A:ST': [24, 34] }
+        : { ME: [38, 32], 'H:LCB': [22, 28], 'H:RCB': [22, 41], 'H:GK': [3, 34], 'A:RCM': [52, 30, { ball: true, hold: true }], 'A:ST': [33, 36, { vel: [-1, 0] }], 'A:LW': [36, 54] }),
+    script: [{ after: 'decision', at: 0.3, act: 'passTo', by: 'A:RCM', to: (fam) => (fam === 'FB' ? 'A:RW' : 'A:ST') }, { after: 'start', at: 1.6, act: 'passTo', by: 'A:RCM', to: (fam) => (fam === 'FB' ? 'A:RW' : 'A:ST') }],
+  },
+  gkShot: {
+    title: 'Frappe à l’entrée de la surface', skill: 'Réflexes, plongeon, placement', judge: 'gk', expect: ['GK_SHOT_READY', 'GK_ONE_V_ONE'], v12: true,
+    brief: 'Un milieu adverse arme une frappe aux 20 mètres. Votre placement et votre appui décident de l’arrêt.',
+    cast: () => ({ ME: [2, 34], 'H:LCB': [14, 30], 'H:RCB': [14, 40], 'A:RCM': [24, 30, { ball: true, hold: true, vel: [-2, 0] }], 'A:ST': [16, 37] }),
+    script: [{ after: 'decision', at: 0.5, act: 'shoot', by: 'A:RCM' }, { after: 'start', at: 1.8, act: 'shoot', by: 'A:RCM' }],
+  },
 };
+
+/**
+ * V1.2 : variantes de mise en place d'un même atelier (aucune répétition à
+ * l'identique d'une semaine à l'autre). 0 : base ; 1 : côté opposé ;
+ * 2 : plus de pression (adversaires plus proches) ; 3 : espace réduit.
+ */
+export const VARIANTS = ['base', 'mirror', 'pressure', 'tight'];
 
 /** Programme de la journée par famille : ateliers techniques, situations de lecture. */
 export const PROGRAM = {
@@ -183,7 +237,7 @@ export const PROGRAM = {
 
 /** Joueur moteur {name, number, attrs} à partir du profil créé. */
 export function enginePlayer(profile) {
-  return { name: `${profile.firstName} ${profile.lastName}`, number: profile.number, attrs: { ...profile.attrs } };
+  return { name: `${profile.firstName} ${profile.lastName}`, number: profile.number, attrs: { ...profile.attrs }, foot: profile.foot === 'gauche' ? 'gauche' : 'droit' };
 }
 
 /** Club de détection du joueur, avec le système qui contient son poste. */
@@ -202,8 +256,9 @@ export function profileSlot(profile) { return positionSlot(profile.position, pro
  * 'after' (exécution et conséquences) → 'done' (result: {score, text}).
  */
 export class DrillRun {
-  constructor({ templateId, profile, seed = 1, continuation = 0, maxBuild = 7, window = 6 }) {
+  constructor({ templateId, profile, seed = 1, continuation = 0, maxBuild = 7, window = 6, variant = 0 }) {
     this.templateId = templateId;
+    this.variant = VARIANTS[variant] ? variant : 0;
     this.tpl = TEMPLATES[templateId];
     this.profile = profile;
     this.seed = seed;
@@ -239,9 +294,14 @@ export class DrillRun {
   /** Mise en place : retire les joueurs absents de l'atelier, place les autres. */
   stage() {
     const m = this.match, human = this.human;
-    const mirror = human.slot.side === 'R';
-    const jitter = createRng(hashSeed(`${this.templateId}:j:${this.seed}`));
+    const vName = VARIANTS[this.variant || 0];
+    // Variante « côté opposé » : l'atelier est joué dans l'autre couloir (sauf
+    // pour un joueur de couloir, dont le côté est fixé par le poste).
+    const sideBound = this.family === 'FB' || this.family === 'W';
+    const mirror = (human.slot.side === 'R') !== (vName === 'mirror' && !sideBound);
+    const jitter = createRng(hashSeed(`${this.templateId}:j:${this.seed}:${this.variant || 0}`));
     const cast = this.tpl.cast(this.family);
+    const meSpec = cast.ME;
     const used = new Set();
     let owner = null;
     this.roles = {};
@@ -259,7 +319,13 @@ export class DrillRun {
       if (used.has(p)) continue;
       used.add(p);
       this.roles[key] = p;
-      const [u, v0, opt = {}] = spec;
+      let [u, v0, opt = {}] = spec;
+      // Variantes « pression » et « espace réduit » : les adversaires se
+      // rapprochent du joueur, ou tout le monde resserre autour de lui.
+      if (meSpec && key !== 'ME' && !opt.ball && !key.endsWith(':GK')) {
+        const k = vName === 'tight' ? 0.82 : vName === 'pressure' && key.startsWith('A:') ? 0.86 : 1;
+        if (k !== 1) { u = meSpec[0] + (u - meSpec[0]) * k; v0 = meSpec[1] + (v0 - meSpec[1]) * k; }
+      }
       const j = key === 'ME' || opt.ball ? 0 : 1.2;
       const v = mirror ? 68 - v0 : v0;
       p.pos = { x: u + jitter.float(-j, j), y: v + jitter.float(-j, j) };
@@ -270,6 +336,17 @@ export class DrillRun {
       p.target = { ...p.pos };
       if (opt.run) p.runUntil = m.time + 3;
       if (opt.ball) owner = { p, opt };
+    }
+    if (vName === 'pressure' && !this.tpl.v12NoExtra) {
+      // Un adversaire supplémentaire vient fermer une solution.
+      const extra = m.teams[1].players.find((p) => !used.has(p) && p.slot.id !== 'GK');
+      const ref = this.roles.ME || human;
+      if (extra && meSpec) {
+        used.add(extra); this.roles['A:extra'] = extra;
+        const dx = human.team.dir;
+        extra.pos = { x: ref.pos.x + dx * (5 + jitter.float(0, 3)), y: ref.pos.y + jitter.float(-6, 6) };
+        extra.prev = { ...extra.pos }; extra.vel = { x: 0, y: 0 }; extra.target = { ...extra.pos };
+      }
     }
     for (const t of m.teams) for (const p of t.players) {
       if (used.has(p)) continue;
@@ -316,7 +393,8 @@ export class DrillRun {
       const opts = listOptions(m, by, {});
       const to = s.to ? this.role(s.to) : null;
       let o = null;
-      if (s.act === 'cross') o = opts.filter((x) => x.type === 'cross').sort((a, b) => b.value - a.value)[0];
+      if (s.act === 'cross') o = opts.filter((x) => x.type === 'cross').sort((a, b) => b.value - a.value)[0] || opts.filter((x) => x.type === 'pass' && x.point && uOf(by.team.dir, x.point.x) > 80).sort((a, b) => b.value - a.value)[0];
+      else if (s.act === 'shoot') o = opts.filter((x) => x.type === 'shoot').sort((a, b) => b.xg - a.xg)[0];
       else if (s.act === 'through') o = opts.filter((x) => x.type === 'pass' && x.target === to && (x.kind === 'through' || x.kind === 'lofted')).sort((a, b) => b.pSuccess - a.pSuccess)[0] || opts.filter((x) => x.type === 'pass' && x.target === to)[0];
       else if (s.act === 'passTo') o = opts.filter((x) => x.type === 'pass' && x.target === to && (s.lofted ? x.kind === 'lofted' : x.kind === 'ground')).sort((a, b) => b.pSuccess - a.pSuccess)[0] || opts.filter((x) => x.type === 'pass' && x.target === to)[0];
       if (o) { executeOption(m, by, o, null); by.nextOnBall = m.time + 0.4; }

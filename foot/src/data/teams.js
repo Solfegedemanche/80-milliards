@@ -98,7 +98,7 @@ export function buildSquad(club) {
     let number = ov.number ?? defaultNumbers[slot.id] ?? rng.int(12, 30);
     while (usedNumbers.has(number)) number = rng.int(12, 30);
     usedNumbers.add(number);
-    return { name, number, slotId: slot.id, attrs };
+    return { name, number, slotId: slot.id, attrs, foot: ov.foot || null };
   });
   return players;
 }

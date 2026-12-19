@@ -1,4 +1,4 @@
-// Tests V1.1 : huit semaines au centre de formation (tous les postes, dont
+// Tests V1.1 (adaptés au modèle V1.2 : habilités et jauges) : huit semaines au centre de formation (tous les postes, dont
 // les gardiens), sélection, progression, classement, événements, entrée en
 // jeu à la mi-temps, sauvegardes multiples et compatibilité V1.
 import test from 'node:test';
@@ -9,10 +9,11 @@ import { createSession, enterAtHalftime } from '../src/game/session.js';
 import { finalizeProfile, randomProfile } from '../src/career/player.js';
 import { newCareer, confirmProfile } from '../src/career/career.js';
 import { ACADEMIES } from '../src/career/academies.js';
+import { skillsFor } from '../src/career/skills.js';
 import {
   ALTERNATIVES, EVENTS, SEASON_WEEKS, chooseAlternative, closeWeek, completeSession, computeSelection, confirmPlan, createSeason,
   ensureSeason, memberAttrs, recordWeekMatch, resolveEvent, seasonReview, setFocus, simulateTraining, simulateWeek, standings,
-  summarizeLeagueMatch, weekMatchConfig, xpNeeded,
+  summarizeLeagueMatch, weekMatchConfig, setProgram,
 } from '../src/career/season.js';
 import {
   SAVE_KEY, deleteCareer, listCareers, loadCareer, loadGame, memoryStorage, migrateV1, saveCareer, saveGame,
@@ -54,7 +55,8 @@ for (const [pos, ac] of FAMILIES) {
     for (const r of st.ratings) assert.ok(r >= 1 && r <= 10);
     if (pos === 'GK') { assert.equal(st.goals, 0); assert.ok(st.cleanSheets <= st.apps); }
     // Progression : réelle mais pas garantie à l'identique ni bornée artificiellement.
-    const gained = Object.values(season.me.gains).reduce((a, b) => a + b, 0);
+    // V1.2 : points d'habilités gagnés depuis l'arrivée.
+    const gained = Object.entries(season.me.store.skills).reduce((a, [k, v]) => a + v - season.me.startSkills[k], 0);
     assert.ok(gained >= 1, `${pos} : progression nulle`);
     assert.ok(gained <= 30, `${pos} : progression excessive (${gained})`);
     // Le bilan est cohérent et la saison sérialisable.
@@ -138,10 +140,10 @@ test('Semaines sans jouer : alternatives utiles, progression possible, jamais ga
   }
   // Deux carrières identiques sauf l'axe et l'intensité : progression différente.
   const a = createSeason(clone(c)), b = createSeason(clone(c));
-  setFocus(b, Object.keys(b.me.xp).find((k) => k !== a.me.focus));
+  setProgram(b, { mode: 'custom', skills: [skillsFor(b.family).find((k) => !a.cur.program.skills.includes(k))] });
   for (const s of [a, b]) { confirmPlan(s); }
   for (let i = 0; i < 3; i++) { completeSession(a, i, { intensity: 'intense' }); completeSession(b, i, { intensity: 'recup' }); }
-  assert.notDeepEqual(a.me.xp, b.me.xp);
+  assert.notDeepEqual(a.me.store.sxp, b.me.store.sxp);
   assert.ok(a.me.fatigue > b.me.fatigue);
 });
 
@@ -151,12 +153,15 @@ test('Progression : rendements décroissants et dépendance à la qualité des s
   confirmPlan(s1); confirmPlan(s2);
   completeSession(s1, 0, { score: 0.95, played: true });
   completeSession(s2, 0, { score: 0.2, played: true });
-  const sum = (s) => Object.values(s.me.xp).reduce((a, b) => a + b, 0) + Object.entries(s.me.gains).reduce((a, [k, v]) => a + v, 0);
-  assert.ok(sum(s1) > sum(s2), 'une bonne séance rapporte plus');
-  const id = s1.me.focus;
-  const n0 = xpNeeded(s1, id);
-  s1.me.gains[id] = 3;
-  assert.ok(xpNeeded(s1, id) > n0, 'insister sur le même axe coûte plus');
+  assert.ok(s1.cur.xpWeek > s2.cur.xpWeek, 'une bonne séance rapporte plus');
+  // Rendements décroissants : la même séance rapporte moins à une habilité déjà haute.
+  const s3 = createSeason(clone(c));
+  confirmPlan(s3);
+  const k = s3.cur.sessions[0].skill;
+  s3.me.store.skills[k] = 88;
+  completeSession(s3, 0, { score: 0.95, played: true });
+  const g = (s) => s.cur.progress[0].detail.find((d) => d.k === k)?.gained || 0;
+  assert.ok(g(s3) < g(s1), 'progresser coûte plus près du plafond');
 });
 
 test('Fatigue, pépin et récupération', () => {
@@ -217,9 +222,11 @@ test('Effectif : attributs moteur déterministes, coach adapté au profil (gardi
   const m = s.squad[0];
   assert.deepEqual(memberAttrs(m), memberAttrs({ ...m }));
   assert.ok(s.cur.advice.consigne.length > 10);
-  assert.ok(['reflexes', 'prise', 'placement', 'pied', 'detente', 'mental'].includes(s.cur.advice.axis));
+  // V1.2 : le coach recommande trois habilités du poste.
+  assert.equal(s.cur.advice.skills.length, 3);
+  for (const k of s.cur.advice.skills) assert.ok(skillsFor('GK').includes(k), k);
   const sCB = createSeason(careerFor('CB', 'corvelune', 2));
-  assert.ok(['vitesse', 'physique', 'technique', 'lecture', 'defense', 'attaque'].includes(sCB.cur.advice.axis));
+  for (const k of sCB.cur.advice.skills) assert.ok(skillsFor('CB').includes(k), k);
   assert.equal(createSeason(careerFor('AM', 'mirevent', 2)).formation, '4-2-3-1');
 });
 
@@ -252,7 +259,7 @@ test('Sauvegardes : plusieurs carrières indépendantes, reprise en cours de sem
   assert.equal(listCareers(st).length, 1);
   assert.ok(loadCareer('b', st));
   // Données corrompues ignorées.
-  st.setItem('couloir-gauche.career.b', '{oups');
+  st.setItem('couloir-gauche.v12.career.b', '{oups');
   assert.equal(loadCareer('b', st), null);
 });
 

@@ -32,11 +32,11 @@ function roleMatch(slot, seed, formation) {
 }
 
 const ROLE_CASES = [
-  { name: 'gardien', slot: 'GK', family: 'GK', types: ['GK_ONE_V_ONE', 'GK_CROSS', 'GK_SWEEP', 'ON_BALL'], axes: ['arrets', 'surface', 'placement', 'relance'] },
-  { name: 'défenseur central', slot: 'LCB', family: 'CB', types: ['CB_DUEL', 'CB_STEP', 'CB_COVER', 'CB_BOX', 'CB_LINE', 'ON_BALL', 'RECOVERY'], axes: ['duels', 'lecture', 'placement', 'relance'] },
-  { name: 'milieu défensif', slot: 'DM', family: 'DM', types: ['MID_SCREEN', 'MID_PRESS', 'MID_DROP', 'MID_SUPPORT', 'ON_BALL', 'RECOVERY'], axes: ['recup', 'distribution', 'placement', 'consignes'] },
-  { name: 'milieu relayeur', slot: 'LCM', family: 'CM', types: ['MID_SCREEN', 'MID_PRESS', 'MID_SUPPORT', 'MID_LATE_RUN', 'ON_BALL', 'RECOVERY'], axes: ['recup', 'distribution', 'projection', 'placement'] },
-  { name: 'attaquant', slot: 'ST', family: 'ST', types: ['ST_RUN', 'ST_CROSS', 'ST_PRESS', 'ON_BALL', 'RECOVERY'], axes: ['finition', 'appels', 'appui', 'pressing'] },
+  { name: 'gardien', slot: 'GK', family: 'GK', types: ['GK_ONE_V_ONE', 'GK_CROSS', 'GK_SWEEP', 'ON_BALL', 'GK_BACKPASS', 'GK_SHOT_READY'], axes: ['arrets', 'surface', 'placement', 'relance'] },
+  { name: 'défenseur central', slot: 'LCB', family: 'CB', types: ['CB_DUEL', 'CB_STEP', 'CB_COVER', 'CB_BOX', 'CB_LINE', 'ON_BALL', 'RECOVERY', 'RECEIVE', 'AERIAL_DUEL', 'READ_PASS'], axes: ['duels', 'lecture', 'placement', 'relance'] },
+  { name: 'milieu défensif', slot: 'DM', family: 'DM', types: ['MID_SCREEN', 'MID_PRESS', 'MID_DROP', 'MID_SUPPORT', 'ON_BALL', 'RECOVERY', 'RECEIVE', 'TRACK_RUNNER', 'AERIAL_DUEL', 'READ_PASS'], axes: ['recup', 'distribution', 'placement', 'consignes'] },
+  { name: 'milieu relayeur', slot: 'LCM', family: 'CM', types: ['MID_SCREEN', 'MID_PRESS', 'MID_SUPPORT', 'MID_LATE_RUN', 'ON_BALL', 'RECOVERY', 'RECEIVE', 'DECOY', 'TRACK_RUNNER', 'PRESS_LANE', 'READ_PASS'], axes: ['recup', 'distribution', 'projection', 'placement'] },
+  { name: 'attaquant', slot: 'ST', family: 'ST', types: ['ST_RUN', 'ST_CROSS', 'ST_PRESS', 'ON_BALL', 'RECOVERY', 'RECEIVE', 'DECOY', 'TRACK_RUNNER', 'PRESS_LANE'], axes: ['finition', 'appels', 'appui', 'pressing'] },
 ];
 
 for (const c of ROLE_CASES) {

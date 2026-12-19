@@ -24,6 +24,8 @@ import { pressureAt, threat } from '../engine/analysis.js';
 import { intentPlan, instinctOption, INTENTS } from './human-controller.js';
 import { familyOf, sv, sideWorld, sideWord, otherSideWord } from '../roles/roles.js';
 import { PACKS, PACK_FAMILY } from '../roles/packs.js';
+import { detectV12, V12_FAMILY } from '../roles/situations-v12.js';
+import { hashSeed } from '../core/rng.js';
 
 /**
  * Niveaux de fréquence. Intervalles en minutes de match (indépendants de la durée simulée).
@@ -42,6 +44,7 @@ export const FAMILY = {
   TRANSITION: 'Transition', COUNTER: 'Transition',
   OVERLAP: 'Attaque', BOX_RUN: 'Attaque', ON_BALL: 'Ballon',
   ...PACK_FAMILY,
+  ...V12_FAMILY,
 };
 
 const pct = (x) => `${Math.round(clamp(x, 0, 1) * 100)} %`;
@@ -80,6 +83,12 @@ export class SituationDirector {
     this.listeners = { prompt: [], resolve: [], outcome: [] };
     this.seq = 0;
     this.stats = { detected: 0, prompted: 0, instinct: 0, lowImpact: 0, obvious: 0, cooldown: 0 };
+    // V1.2 : rythme propre à chaque match (certains très animés, d'autres calmes),
+    // et préférence pour les situations encore jamais proposées dans le match.
+    const ins = [match.teams[0].instructions, match.teams[1].instructions];
+    const intensity = ((ins[0].pressing ?? 0.5) + (ins[1].pressing ?? 0.5) + (ins[0].tempo ?? 0.5) + (ins[1].tempo ?? 0.5)) / 4;
+    this.tempo = clamp(0.72 + ((hashSeed(`tempo:${match.seed}`) % 1000) / 1000) * 0.5 + (intensity - 0.5) * 0.5, 0.65, 1.35);
+    this.promptedByType = {};
     player.controller.director = this;
     match.addHook(() => this.tick());
     match.events.on('*', (e) => this.onEvent(e));
@@ -152,17 +161,22 @@ export class SituationDirector {
     const L = LEVELS[this.level];
     const spm = this.secPerMin;
     let reason = null;
+    const n = this.promptedByType[sit.type] || 0;
+    // Nouveauté : un type déjà souvent proposé dans ce match doit être plus important pour revenir.
+    const impact = sit.impact * (n === 0 ? 1.1 : Math.pow(0.9, n));
     if (!this.interactive) reason = 'off';
-    else if (m.time - this.lastPrompt < L.gap * spm) reason = 'cooldown';
-    else if (m.time - (this.lastByType[sit.type] ?? -1e9) < L.typeGap * spm) reason = 'cooldown';
-    else if (sit.impact < L.impact) reason = 'lowImpact';
+    else if (m.time - this.lastPrompt < (L.gap * spm) / this.tempo) reason = 'cooldown';
+    else if (m.time - (this.lastByType[sit.type] ?? -1e9) < (L.typeGap * spm) / this.tempo) reason = 'cooldown';
+    else if (impact < L.impact) reason = 'lowImpact';
     else if (sit.options.length < 2) reason = 'obvious';
     if (reason) {
       if (reason !== 'off') this.stats[reason]++;
       this.stats.instinct++;
-      if (sit.type !== 'ON_BALL') this.apply(sit, sit.options.find((o) => o.id === sit.defaultId) || sit.options[0], { auto: true, silent: true });
+      // Ballon dans les pieds ou à la réception : sans décision, le moteur joue normalement.
+      if (sit.type !== 'ON_BALL' && sit.type !== 'RECEIVE' && sit.type !== 'GK_BACKPASS') this.apply(sit, sit.options.find((o) => o.id === sit.defaultId) || sit.options[0], { auto: true, silent: true });
       return false;
     }
+    this.promptedByType[sit.type] = n + 1;
     this.lastPrompt = m.time;
     this.lastByType[sit.type] = m.time;
     this.stats.prompted++;
@@ -171,6 +185,9 @@ export class SituationDirector {
   }
 
   detect() {
+    // V1.2 : situations communes (réception, repli, espace, pressing, duel aérien…).
+    const g = detectV12(this);
+    if (g) return g;
     if (this.pack) return this.pack.detect(this);
     const m = this.match, p = this.p, team = p.team, dir = team.dir;
     const ball = m.ball, now = m.time;
@@ -272,7 +289,7 @@ export class SituationDirector {
     const offer = (tension, type, actors) => { if (tension > best.tension) best = { tension: clamp(tension, 0, 1), type, actors: actors.filter(Boolean), ball: true }; };
     if (this.pack) {
       const f = ball.flight;
-      if (!c && f && f.intended === p && ready('ON_BALL')) offer(0.55, 'ON_BALL', [p, ball.lastTouch]);
+      if (!c && f && f.intended === p && ready('ON_BALL', 'RECEIVE')) offer(0.55, 'RECEIVE', [p, ball.lastTouch]);
       if (this.pack.anticipate && !ball.inHands) this.pack.anticipate(this, { ready, stake, offer });
       return best;
     }
@@ -366,7 +383,7 @@ export class SituationDirector {
    */
   read(x, salt) {
     const p = this.p;
-    const sd = 0.03 + (1 - p.attrs.positioning / 100) * 0.1;
+    const sd = 0.03 + (1 - p.attrs.anticipation / 100) * 0.1; // V1.2 : la lecture dépend de l'anticipation
     const h = Math.sin((this.match.time * 13.37 + salt) * 12.9898) * 43758.5453;
     const n = (h - Math.floor(h)) * 2 - 1; // pseudo-aléa déterministe, hors RNG du match
     return clamp(x + n * sd, 0.03, 0.97);
@@ -652,7 +669,7 @@ export class SituationDirector {
         m.events.emit({ type: 'decision', t: m.clock(), player: p, option: opt.opt.type, value: opt.opt.value });
       }
     } else {
-      p.intent = { kind: opt.intent, until: m.time + (opt.duration || 4), target: opt.target || null, since: m.time, auto: auto || silent };
+      p.intent = { kind: opt.intent, until: m.time + (opt.duration || 4), target: opt.target || null, since: m.time, auto: auto || silent, plan: opt.plan || null, dir: opt.dir || null };
       p.nextThink = 0;
     }
     const rec = { id: sit.id ?? null, type: sit.type, title: sit.title, choice: opt.id, label: opt.label, tag: opt.tag, coach: opt.coach, auto, silent, t: m.clock(), time: m.time, outcome: null };
@@ -754,7 +771,7 @@ export class SituationDirector {
     }
     w.rec.outcome = { good, text };
     const m = this.match;
-    m.events.emit({ type: 'situation_outcome', t: m.clock(), player: this.p, situation: w.sit.type, choice: w.opt.id, good, text, neutral, auto: w.auto });
+    m.events.emit({ type: 'situation_outcome', t: m.clock(), player: this.p, situation: w.sit.type, choice: w.opt.id, good, text, neutral, auto: w.auto, defensive: FAMILY[w.sit.type] === 'Défense' || w.sit.type === 'TRANSITION' });
     this.emitL('outcome', { rec: w.rec, good, text });
   }
 }

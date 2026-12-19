@@ -6,6 +6,7 @@
 // défenseur brillant dans une défaite peut intéresser le centre le plus
 // prestigieux. Chaque centre lit ce rapport avec sa propre grille ; il n'y a
 // pas de note de recrutement unique.
+import { completeAttrs } from '../engine/attrs.js';
 import { PROFILES } from '../data/teams.js';
 import { YOUTH_OFFSET } from './player.js';
 import { ACADEMIES, DIMENSIONS } from './academies.js';
@@ -13,14 +14,15 @@ import { clamp } from '../core/vec.js';
 
 const ATTR_SHARE = 0.45;
 
+// V1.2 : dimensions observées par les recruteurs, sur les habilités détaillées.
 const DIM_ATTRS = {
   GK: {
-    technique: ['handling', 'kicking', 'reflexes'], tactique: ['positioning', 'decisions'],
-    physique: ['diving', 'strength', 'accel'], mental: ['composure', 'aggression'],
+    technique: ['handling', 'kicking', 'reflexes', 'diving'], tactique: ['positioning', 'anticipation', 'gkRushing'],
+    physique: ['jumping', 'strength', 'accel', 'agility'], mental: ['composure', 'concentration', 'aggression'],
   },
   outfield: {
-    technique: ['technique', 'passing', 'dribbling', 'finishing', 'crossing'], tactique: ['positioning', 'decisions', 'vision', 'marking'],
-    physique: ['pace', 'accel', 'strength', 'stamina'], mental: ['composure', 'workRate', 'decisions'],
+    technique: ['firstTouch', 'shortPassing', 'longPassing', 'dribbling', 'finishing', 'crossing', 'weakFoot'], tactique: ['positioning', 'anticipation', 'vision', 'marking', 'interceptions'],
+    physique: ['pace', 'accel', 'strength', 'stamina', 'agility', 'jumping'], mental: ['composure', 'concentration', 'creativity', 'workRate'],
   },
 };
 
@@ -34,8 +36,10 @@ const AXIS_DIM = {
 
 const avg = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 const attrScore = (profile, keys) => {
-  const base = PROFILES[profile.family];
-  return clamp(50 + 3.5 * avg(keys.map((k) => profile.attrs[k] - (base[k] + YOUTH_OFFSET))), 5, 98);
+  // Référence : jeune type du poste (mêmes habilités complétées que le joueur).
+  const base = completeAttrs(PROFILES[profile.family]);
+  const a = completeAttrs(profile.attrs);
+  return clamp(50 + 3.5 * avg(keys.map((k) => a[k] - (base[k] + YOUTH_OFFSET))), 5, 98);
 };
 /** Note de match (0–10) vers l'échelle 0–100 : 6 → 50, 8 → 74. */
 const ratingTo100 = (r) => clamp(12 * r - 22, 5, 98);
@@ -82,7 +86,10 @@ export function scoutReport(profile, detection) {
   }
   // Potentiel : surtout l'âge et le profil ; une bonne journée laisse entrevoir une marge.
   const shown = avg(['technique', 'tactique', 'poste'].map((k) => obs[k]).filter((v) => v != null));
-  const potAttr = clamp(50 + (profile.age === 15 ? 7 : 0) + 3 * (profile.overall - 60), 5, 98);
+  // V1.2 : tous les joueurs arrivent à 16 ans ; les recruteurs devinent le
+  // talent individuel (vitesse de progression) à travers la facilité du geste.
+  // Les carrières V1–V1.1 créées à 15 ans gardent leur bonus d'âge.
+  const potAttr = clamp(50 + (profile.age === 15 ? 7 : 0) + ((profile.talent ?? 1) - 1) * 55 + 3 * (profile.overall - 60), 5, 98);
   dims.potentiel = Math.round(shown == null ? potAttr : 0.6 * potAttr + 0.4 * shown);
   parts.potentiel = { attr: Math.round(potAttr), obs: shown == null ? null : Math.round(shown) };
   return { dims, parts };

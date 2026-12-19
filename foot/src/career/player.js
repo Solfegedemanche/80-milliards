@@ -6,19 +6,22 @@
 // qu'un profil sauvegardé se reconstruit à l'identique.
 import { PROFILES } from '../data/teams.js';
 import { POSITIONS } from '../roles/roles.js';
+import { SKILLS, SKILL_WEIGHTS, skillsFromAttrs, traitsFromAttrs, engineAttrs, skillsFor, TRAIT_LABELS } from './skills.js';
+import { completeAttrs } from '../engine/attrs.js';
+import { hashSeed } from '../core/rng.js';
 
 /** Niveau d'un jeune de 15–16 ans en détection : profil type du poste − 12. */
 export const YOUTH_OFFSET = -12;
 
+/** Libellés : habilités (V1.2), traits, et anciens attributs (sauvegardes V1–V1.1). */
 export const ATTR_LABELS = {
-  pace: 'Vitesse', accel: 'Accélération', stamina: 'Endurance', strength: 'Puissance',
-  passing: 'Passe', vision: 'Vision', technique: 'Technique', dribbling: 'Dribble',
-  finishing: 'Finition', crossing: 'Centre', heading: 'Jeu de tête', tackling: 'Tacle',
-  marking: 'Marquage', positioning: 'Placement', decisions: 'Décisions', composure: 'Sang-froid',
-  aggression: 'Agressivité', workRate: 'Volume de jeu', reflexes: 'Réflexes', handling: 'Prise de balle',
-  diving: 'Détente', kicking: 'Jeu au pied',
+  passing: 'Passe', technique: 'Technique', decisions: 'Décisions',
+  ...Object.fromEntries(Object.entries(SKILLS).map(([k, v]) => [k, v.label])),
+  ...TRAIT_LABELS,
 };
-const GK_ONLY = new Set(['reflexes', 'handling', 'diving']);
+/** Âge de départ des nouvelles carrières (V1.2). Les carrières à 15 ans restent valides. */
+export const START_AGE = 16;
+const GK_ONLY = new Set(['reflexes', 'handling', 'diving', 'gkRushing']);
 
 export const NATIONALITIES = [
   { id: 'FR', label: 'France', colors: ['#2a4fa8', '#f4f4f4', '#d8343e'] },
@@ -97,39 +100,44 @@ export const ARCHETYPES = {
 /** Aptitudes réglables à la création (somme nulle, de −2 à +2). */
 export const APTITUDES = {
   outfield: [
-    { id: 'vitesse', label: 'Vitesse', attrs: ['pace', 'accel'] },
-    { id: 'physique', label: 'Physique', attrs: ['strength', 'stamina', 'heading'] },
-    { id: 'technique', label: 'Technique', attrs: ['technique', 'dribbling', 'passing'] },
-    { id: 'lecture', label: 'Lecture du jeu', attrs: ['positioning', 'decisions', 'vision'] },
-    { id: 'defense', label: 'Défense', attrs: ['tackling', 'marking', 'aggression'] },
+    { id: 'vitesse', label: 'Vitesse', attrs: ['pace', 'accel', 'agility'] },
+    { id: 'physique', label: 'Physique', attrs: ['strength', 'stamina', 'jumping'] },
+    { id: 'technique', label: 'Technique', attrs: ['firstTouch', 'dribbling', 'shortPassing'] },
+    { id: 'lecture', label: 'Lecture du jeu', attrs: ['anticipation', 'positioning', 'vision'] },
+    { id: 'defense', label: 'Défense', attrs: ['tackling', 'marking', 'interceptions'] },
     { id: 'attaque', label: 'Attaque', attrs: ['finishing', 'crossing', 'composure'] },
   ],
   GK: [
     { id: 'reflexes', label: 'Réflexes', attrs: ['reflexes'] },
     { id: 'prise', label: 'Prise de balle', attrs: ['handling'] },
-    { id: 'placement', label: 'Placement', attrs: ['positioning', 'decisions'] },
-    { id: 'pied', label: 'Jeu au pied', attrs: ['kicking', 'passing'] },
-    { id: 'detente', label: 'Détente', attrs: ['diving', 'accel'] },
-    { id: 'mental', label: 'Mental', attrs: ['composure', 'aggression'] },
+    { id: 'placement', label: 'Placement', attrs: ['positioning', 'anticipation'] },
+    { id: 'pied', label: 'Relance', attrs: ['kicking', 'shortPassing'] },
+    { id: 'detente', label: 'Plongeon et sorties', attrs: ['diving', 'gkRushing'] },
+    { id: 'mental', label: 'Mental', attrs: ['composure', 'concentration'] },
   ],
+};
+/** Anciennes clés des profils de jeu (V1) → habilités. */
+const MOD_MAP = {
+  passing: [['shortPassing', 0.8], ['longPassing', 0.7]],
+  technique: [['firstTouch', 0.8], ['agility', 0.35]],
+  decisions: [['anticipation', 0.8], ['concentration', 0.5]],
+};
+/** Touches propres à chaque profil de jeu sur les nouvelles habilités (somme ≈ 0). */
+const ARCH_EXTRA = {
+  ligne: { jumping: 2, gkRushing: -3 }, libero: { gkRushing: 5, kicking: 1, longPassing: 2 }, surface: { jumping: 4, gkRushing: 2 },
+  stoppeur: { jumping: 3, interceptions: -1, creativity: -2 }, relanceur: { longPassing: 3, creativity: 2, jumping: -3 }, couvreur: { anticipation: 3, interceptions: 2, jumping: -3 },
+  offensif: { weakFoot: 2, agility: 2, interceptions: -3 }, defensif: { interceptions: 3, concentration: 2, creativity: -3 }, piston: { concentration: 2, agility: -1 },
+  recuperateur: { interceptions: 4, creativity: -3 }, regulateur: { longPassing: 4, creativity: 2, interceptions: -3 }, sentinelle: { interceptions: 3, concentration: 3, creativity: -3 },
+  boxtobox: { jumping: 2, longShots: 2, creativity: -3 }, organisateur: { longPassing: 4, creativity: 3, jumping: -3 }, projection: { longShots: 3, volleys: 2, concentration: -3 },
+  meneur: { creativity: 5, longPassing: 2, jumping: -4 }, second: { volleys: 3, anticipation: 3, longPassing: -3 }, dribbleur: { agility: 5, creativity: 2, concentration: -4 },
+  debordement: { weakFoot: 2, agility: 2, longShots: -3 }, interieur: { longShots: 4, agility: 1, weakFoot: -3 }, travailleur: { interceptions: 3, concentration: 2, creativity: -3 },
+  renard: { volleys: 4, anticipation: 3, longShots: -3 }, pivot: { jumping: 5, volleys: 1, agility: -4 }, profondeur: { anticipation: 3, agility: 2, jumping: -3 },
 };
 export const APT_RANGE = 2;
 /** Points d'attribut par cran d'aptitude, répartis sur les attributs liés. */
 export const APT_POINTS = 3;
 
 export const NUMBERS = { GK: 16, CB: 5, LB: 3, RB: 2, DM: 6, CM: 8, AM: 10, LW: 11, RW: 7, ST: 9 };
-
-/** Poids des attributs dans le niveau général, par famille. */
-const KEY_WEIGHTS = {
-  GK: { reflexes: 3, handling: 2.5, diving: 2.5, positioning: 2, kicking: 1.2, decisions: 1.2, composure: 1 },
-  CB: { tackling: 2.5, marking: 2.5, heading: 2, positioning: 2, strength: 1.6, pace: 1.2, decisions: 1.2, passing: 1, composure: 1 },
-  FB: { pace: 2, tackling: 2, marking: 1.8, crossing: 1.8, stamina: 1.5, positioning: 1.5, accel: 1.2, dribbling: 1, workRate: 1 },
-  DM: { tackling: 2.2, positioning: 2.2, passing: 2, marking: 1.6, decisions: 1.6, vision: 1.2, stamina: 1.2, strength: 1, composure: 1 },
-  CM: { passing: 2.4, vision: 2, technique: 1.8, stamina: 1.6, decisions: 1.6, tackling: 1.2, dribbling: 1.2, finishing: 1, workRate: 1 },
-  AM: { vision: 2.4, passing: 2.2, technique: 2.2, dribbling: 2, finishing: 1.6, decisions: 1.5, composure: 1.2, accel: 1 },
-  W: { pace: 2.2, dribbling: 2.2, accel: 2, crossing: 1.8, technique: 1.6, finishing: 1.5, decisions: 1, workRate: 0.8 },
-  ST: { finishing: 3, positioning: 2.2, composure: 1.8, heading: 1.6, strength: 1.4, pace: 1.4, technique: 1.2, accel: 1.2, dribbling: 1 },
-};
 
 export const familyOfPosition = (posId) => POSITIONS[posId].family;
 export const aptitudeSet = (posId) => (familyOfPosition(posId) === 'GK' ? APTITUDES.GK : APTITUDES.outfield);
@@ -139,8 +147,8 @@ const clampAttr = (v) => Math.max(20, Math.min(92, Math.round(v)));
 /** Profil vide, prêt à être rempli par l'assistant de création. */
 export function defaultProfile() {
   return {
-    v: 1,
-    firstName: '', lastName: '', nationality: 'FR', age: 15,
+    v: 2,
+    firstName: '', lastName: '', nationality: 'FR', age: START_AGE,
     look: { skin: 2, hairStyle: 'court', hairColor: 0 },
     height: 176, foot: 'droit',
     position: 'CM', archetype: 'boxtobox',
@@ -175,57 +183,91 @@ export function stepAptitude(profile, id, delta) {
 /** Effets de la taille (référence 176 cm à 15–16 ans). */
 function heightMods(height, fam) {
   const d = (height - 176) / 10; // ≈ −1.8 … +2
-  const m = { heading: 4 * d, strength: 3 * d, pace: -1.5 * d, accel: -2.5 * d, dribbling: -1.5 * d };
-  if (fam === 'GK') Object.assign(m, { handling: 3 * d, diving: 2 * d, reflexes: -1 * d });
+  const m = { heading: 4 * d, strength: 3 * d, jumping: 2 * d, pace: -1.5 * d, accel: -2.5 * d, agility: -2.5 * d, dribbling: -1.5 * d };
+  if (fam === 'GK') Object.assign(m, { handling: 3 * d, diving: 2 * d, reflexes: -1 * d, agility: -1.5 * d });
   return m;
+}
+
+/** Habilités de référence d'un jeune du poste (avant profil, taille et aptitudes). */
+export function youthBase(fam) {
+  const base = completeAttrs(PROFILES[fam]);
+  const out = {};
+  for (const [k, v] of Object.entries(base)) out[k] = GK_ONLY.has(k) && fam !== 'GK' ? Math.min(v, 10) : v + YOUTH_OFFSET;
+  return out;
+}
+
+/** Variation individuelle déterministe (pied faible, talent) tirée de l'identité. */
+export function individuality(profile) {
+  const h = hashSeed(`indiv:${profile.firstName}:${profile.lastName}:${profile.nationality}:${profile.position}`);
+  const u1 = (h % 1000) / 1000, u2 = (Math.floor(h / 1000) % 1000) / 1000;
+  return { weakFoot: Math.round((u1 - 0.5) * 16), talent: Math.round((0.88 + u2 * 0.28) * 100) / 100 };
+}
+
+/**
+ * Habilités et traits du profil (déterministe). V1.2 : toutes les nouvelles
+ * carrières démarrent à 16 ans ; une carrière créée à 15 ans garde son âge.
+ */
+export function buildSkills(profile) {
+  const fam = familyOfPosition(profile.position);
+  const arch = ARCHETYPES[fam].find((a) => a.id === profile.archetype) || ARCHETYPES[fam][0];
+  const a = youthBase(fam);
+  const ageMod = profile.age === 15 ? -1.5 : 1.5;
+  for (const k of Object.keys(a)) if (!(GK_ONLY.has(k) && fam !== 'GK') && k !== 'weakFoot') a[k] += ageMod;
+  const addMod = (k, v) => {
+    if (MOD_MAP[k]) for (const [kk, f] of MOD_MAP[k]) a[kk] += v * f;
+    else if (k in a) a[k] += v;
+  };
+  for (const [k, v] of Object.entries(arch.mods)) addMod(k, v);
+  for (const [k, v] of Object.entries(ARCH_EXTRA[arch.id] || {})) a[k] += v;
+  for (const [k, v] of Object.entries(heightMods(profile.height, fam))) a[k] += v;
+  for (const apt of aptitudeSet(profile.position)) {
+    const steps = profile.aptitudes[apt.id] || 0;
+    if (!steps) continue;
+    // Les 3 points par cran sont répartis sur les habilités liées (la première compte double).
+    const w = apt.attrs.map((_, i) => (i === 0 ? 2 : 1));
+    const tot = w.reduce((x, y) => x + y, 0);
+    apt.attrs.forEach((k, i) => { a[k] += (steps * APT_POINTS * apt.attrs.length * w[i]) / tot; });
+  }
+  a.weakFoot = 45 + individuality(profile).weakFoot + (profile.aptitudes.technique || 0) * 2;
+  const skills = {};
+  for (const k of Object.keys(skillsFromAttrs({}, fam))) skills[k] = GK_ONLY.has(k) && fam !== 'GK' ? 10 : clampAttr(a[k]);
+  const traits = { aggression: clampAttr(a.aggression), workRate: clampAttr(a.workRate) };
+  return { skills, traits };
 }
 
 /** Attributs moteur dérivés du profil (déterministe). */
 export function buildAttributes(profile) {
-  const fam = familyOfPosition(profile.position);
-  const base = PROFILES[fam];
-  const arch = ARCHETYPES[fam].find((a) => a.id === profile.archetype) || ARCHETYPES[fam][0];
-  const attrs = {};
-  const ageMod = profile.age === 16 ? 1.5 : -1.5;
-  for (const k of Object.keys(base)) attrs[k] = base[k] + YOUTH_OFFSET + (GK_ONLY.has(k) && fam !== 'GK' ? 0 : ageMod);
-  for (const [k, v] of Object.entries(arch.mods)) attrs[k] += v;
-  for (const [k, v] of Object.entries(heightMods(profile.height, fam))) attrs[k] += v;
-  for (const apt of aptitudeSet(profile.position)) {
-    const steps = profile.aptitudes[apt.id] || 0;
-    if (!steps) continue;
-    // Les 3 points par cran sont répartis sur les attributs liés (le premier compte double).
-    const w = apt.attrs.map((_, i) => (i === 0 ? 2 : 1));
-    const tot = w.reduce((a, b) => a + b, 0);
-    apt.attrs.forEach((k, i) => { attrs[k] += (steps * APT_POINTS * apt.attrs.length * w[i]) / tot; });
-  }
-  for (const k of Object.keys(attrs)) attrs[k] = GK_ONLY.has(k) && fam !== 'GK' ? base[k] : clampAttr(attrs[k]);
-  return attrs;
+  const { skills, traits } = buildSkills(profile);
+  return engineAttrs(skills, traits);
 }
 
 /**
- * Niveau général pondéré par les attributs clés du poste, exprimé autour de
+ * Niveau général pondéré par les habilités clés du poste, exprimé autour de
  * 60 (jeune type du poste) pour rester comparable d'un poste à l'autre.
+ * Accepte les anciens jeux d'attributs (sauvegardes V1–V1.1).
  */
 export function overall(attrs, fam) {
-  const w = KEY_WEIGHTS[fam], base = PROFILES[fam];
+  const a = completeAttrs(attrs);
+  const w = SKILL_WEIGHTS[fam], base = youthBase(fam);
   let s = 0, t = 0;
-  for (const [k, x] of Object.entries(w)) { s += (attrs[k] - (base[k] + YOUTH_OFFSET)) * x; t += x; }
+  for (const [k, x] of Object.entries(w)) { s += (a[k] - base[k]) * x; t += x; }
   return Math.round(60 + s / t);
 }
 
 /** Potentiel (indicatif) : plus jeune = plus de marge. Ce n'est pas un score de recrutement. */
 export function potentialBand(profile, ovr) {
   const extra = profile.age === 15 ? 3 : 0;
+  // Les écarts de talent individuels élargissent ou resserrent la fourchette.
   return { low: ovr + 10 + extra, high: ovr + 22 + extra };
 }
 
 /** Forces et faiblesses, relatives au profil type d'un jeune du même poste. */
 export function strengthsWeaknesses(attrs, fam, n = 3) {
-  const base = PROFILES[fam];
-  const keys = Object.keys(KEY_WEIGHTS[fam]).concat(['stamina', 'workRate', 'passing', 'decisions', 'strength', 'pace'])
-    .filter((k, i, a) => a.indexOf(k) === i);
-  const rel = keys.map((k) => ({ k, label: ATTR_LABELS[k], d: attrs[k] - (base[k] + YOUTH_OFFSET) }));
-  rel.sort((a, b) => b.d - a.d);
+  const a = completeAttrs(attrs);
+  const base = youthBase(fam);
+  const keys = [...new Set(Object.keys(SKILL_WEIGHTS[fam]).concat(['stamina', 'shortPassing', 'anticipation', 'strength', 'pace']))].filter((k) => skillsFor(fam).includes(k));
+  const rel = keys.map((k) => ({ k, label: ATTR_LABELS[k], d: a[k] - base[k] }));
+  rel.sort((x, y) => y.d - x.d);
   return {
     strengths: rel.filter((r) => r.d > 1.5).slice(0, n),
     weaknesses: rel.filter((r) => r.d < -1.5).slice(-n).reverse(),
@@ -256,10 +298,13 @@ export function validateProfile(p) {
 /** Profil complet : ajoute attributs, niveau, forces/faiblesses, numéro. */
 export function finalizeProfile(p) {
   const fam = familyOfPosition(p.position);
-  const attrs = buildAttributes(p);
+  const { skills, traits } = buildSkills(p);
+  const attrs = engineAttrs(skills, traits);
   const ovr = overall(attrs, fam);
   return {
     ...p,
+    v: 2,
+    skills, traits, talent: individuality(p).talent,
     firstName: p.firstName.trim(), lastName: p.lastName.trim(),
     family: fam,
     number: NUMBERS[p.position],
@@ -279,7 +324,7 @@ export function randomProfile(rng, position) {
   p = {
     ...p,
     firstName: rng.pick(FIRST), lastName: rng.pick(LAST),
-    nationality: rng.pick(NATIONALITIES).id, age: rng.chance(0.5) ? 15 : 16,
+    nationality: rng.pick(NATIONALITIES).id, age: START_AGE,
     look: { skin: rng.int(0, LOOKS.skin.length - 1), hairStyle: rng.pick(LOOKS.hairStyle).id, hairColor: rng.int(0, LOOKS.hairColor.length - 1) },
     height: rng.int(fam === 'GK' || fam === 'CB' ? 178 : 164, fam === 'GK' || fam === 'CB' ? 194 : 186),
     foot: pos === 'LB' || pos === 'LW' ? 'gauche' : rng.chance(0.25) ? 'gauche' : 'droit',
