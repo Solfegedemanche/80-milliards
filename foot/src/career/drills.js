@@ -15,6 +15,9 @@
 //    note dépend des conséquences, du contexte et du placement, pas d'une
 //    « bonne réponse » écrite à l'avance.
 import { DT } from '../core/constants.js';
+
+/** V1.2 : durée minimale d'action avant une décision détectée (s). */
+export const MIN_LEAD = 1.0;
 import { createRng, hashSeed } from '../core/rng.js';
 import { uOf } from '../core/frame.js';
 import { clamp } from '../core/vec.js';
@@ -299,7 +302,7 @@ export class DrillRun {
     // pour un joueur de couloir, dont le côté est fixé par le poste).
     const sideBound = this.family === 'FB' || this.family === 'W';
     const mirror = (human.slot.side === 'R') !== (vName === 'mirror' && !sideBound);
-    const jitter = createRng(hashSeed(`${this.templateId}:j:${this.seed}:${this.variant || 0}`));
+    const jitter = createRng(hashSeed(this.variant ? `${this.templateId}:j:${this.seed}:${this.variant}` : `${this.templateId}:j:${this.seed}`));
     const cast = this.tpl.cast(this.family);
     const meSpec = cast.ME;
     const used = new Set();
@@ -364,6 +367,9 @@ export class DrillRun {
       p.controlUntil = m.time + (opt.fresh ? 0.5 : 0);
       p.ballSince = m.time - (opt.fresh ? 0 : 0.6);
       if (opt.hold) p.nextOnBall = Infinity;    // l'action est déclenchée par le scénario
+      // V1.2 : ballon au pied, un court temps de jeu avant la décision pour
+      // que la situation se lise (et puisse être revue) avant de choisir.
+      else if (this.tpl.onBall && p === human) p.nextOnBall = m.time + (this.tpl.preRoll ?? 0.7);
       m.followBall();
     }
     this.t0 = m.time;
@@ -413,7 +419,8 @@ export class DrillRun {
     this.runScripts();
     m.step(DT);
     if (this.state === 'build') {
-      if (!this.pending && !this.tpl.onBall && m.phase === 'play' && !m.paused) {
+      // V1.2 : au moins ~1 s d'action avant le choix, pour lire la situation (et pouvoir la revoir).
+      if (!this.pending && !this.tpl.onBall && m.phase === 'play' && !m.paused && this.elapsed >= (this.tpl.minLead ?? MIN_LEAD)) {
         const sit = this.director.detect();
         if (sit) {
           this.director.seenKeys.add(sit.key);
@@ -743,15 +750,15 @@ export const JUDGES = {
  * rejouée avec chaque option, sur K suites aléatoires. Retourne
  * { options: [{id, label, mean, scores, texts}], best, worst }.
  */
-export function evaluateOptions(templateId, profile, seed, K = 4) {
-  const probe = new DrillRun({ templateId, profile, seed });
+export function evaluateOptions(templateId, profile, seed, K = 4, variant = 0) {
+  const probe = new DrillRun({ templateId, profile, seed, variant });
   while (probe.state === 'build') probe.step();
   if (probe.state !== 'decision') return null;
   const sit = probe.pending;
   const out = sit.options.map((o) => ({ id: o.id, label: o.label, isDefault: o.id === sit.defaultId, scores: [], texts: [] }));
   for (const row of out) {
     for (let j = 0; j < K; j++) {
-      const r = new DrillRun({ templateId, profile, seed, continuation: j });
+      const r = new DrillRun({ templateId, profile, seed, continuation: j, variant });
       while (r.state === 'build') r.step();
       if (r.state !== 'decision') continue;
       r.choose(row.id);

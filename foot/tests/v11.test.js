@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { createRng } from '../src/core/rng.js';
-import { createSession, enterAtHalftime } from '../src/game/session.js';
+import { createSession, enterAtHalftime, applyCoachMentality } from '../src/game/session.js';
 import { finalizeProfile, randomProfile } from '../src/career/player.js';
 import { newCareer, confirmProfile } from '../src/career/career.js';
 import { ACADEMIES } from '../src/career/academies.js';
@@ -29,7 +29,7 @@ const clone = (x) => JSON.parse(JSON.stringify(x));
 function engineMatch(season, profile, half = 240) {
   const cfg = weekMatchConfig(season, profile);
   const s = createSession({ homeClub: cfg.homeClub, awayClub: cfg.awayClub, slot: cfg.slot, player: cfg.player, seed: cfg.seed, halfLength: half, level: 'key', headless: true });
-  s.human.mentality = cfg.mentality;
+  applyCoachMentality(s, cfg.mentality);
   if (cfg.sub) enterAtHalftime(s, cfg.sub);
   s.match.runToEnd();
   return summarizeLeagueMatch(s, { simulated: true });

@@ -15,10 +15,29 @@ async function runOne(pos, i, base) {
   const { createSession } = await import('../src/game/session.js');
   const { detectionHome, profileSlot, enginePlayer, DETECTION_TEAMS } = await import('../src/career/drills.js');
   const prof = finalizeProfile(randomProfile(createRng(base + i * 31 + POS.indexOf(pos) * 7919), pos));
-  // Un match sur deux contre une équipe plus forte ou plus faible (écarts de niveau réels).
-  const lv = [60, 54, 66][i % 3];
-  const away = { ...DETECTION_TEAMS.away, level: lv, instructions: { ...DETECTION_TEAMS.away.instructions, pressing: [0.5, 0.3, 0.65][i % 3] } };
-  const S = createSession({ homeClub: detectionHome(prof), awayClub: away, slot: profileSlot(prof), player: enginePlayer(prof), seed: base + i * 101 + 7, halfLength: 600, level: 'key', headless: true });
+  // Contextes réellement joués, à parts égales : match de détection (écarts de
+  // niveau réels), match de championnat du centre (titulaire), et, pour les
+  // latéraux, le Match rapide (latéral gauche, 2 × 15 min).
+  const ctx = i % 3;
+  let S;
+  if (ctx === 0) {
+    const lv = [60, 54, 66][(i / 3 | 0) % 3];
+    const away = { ...DETECTION_TEAMS.away, level: lv, instructions: { ...DETECTION_TEAMS.away.instructions, pressing: [0.5, 0.3, 0.65][(i / 3 | 0) % 3] } };
+    S = createSession({ homeClub: detectionHome(prof), awayClub: away, slot: profileSlot(prof), player: enginePlayer(prof), seed: base + i * 101 + 7, halfLength: 600, level: 'key', headless: true });
+  } else if (ctx === 2 && (pos === 'LB' || pos === 'RB')) {
+    S = createSession({ opponent: ['sablecourt', 'corvelune', 'mirevent', 'hautepierre'][(i / 3 | 0) % 4], seed: base + i * 101 + 7, halfLength: 900, level: 'key', headless: true });
+  } else {
+    const Se = await import('../src/career/season.js');
+    const ACS = ['mirevent', 'corvelune', 'hautepierre', 'portaurore', 'sablecourt', 'valdeceze'];
+    const season = Se.createSeason({ profile: prof, detection: { seed: i + 1 }, signed: { academyId: ACS[i % ACS.length], status: 'offre', contract: '', playingLabel: '', season: 1, week: 1 } });
+    season.week = 1 + (i % 8);
+    Se.startWeek(season, prof);
+    const sel = Se.computeSelection(season);
+    sel.status = 'titulaire'; sel.xi[season.slot] = 'me';
+    const cfg = Se.weekMatchConfig(season, prof);
+    S = createSession({ homeClub: cfg.homeClub, awayClub: cfg.awayClub, slot: cfg.slot, player: cfg.player, seed: cfg.seed + i * 13, halfLength: cfg.halfLength, level: 'key', headless: true });
+    (await import('../src/game/session.js')).applyCoachMentality(S, cfg.mentality);
+  }
   S.match.runToEnd();
   const ev = S.evaluator;
   const out = { fam: ev.family || 'FB', f: ev.playTime / 5400, pts: {}, ratios: {}, rating: ev.rating };
@@ -69,7 +88,7 @@ if (!isMainThread) {
       if (!xs.length) continue;
       const mean = xs.reduce((x, y) => x + y, 0) / xs.length;
       const sd = Math.sqrt(xs.reduce((x, y) => x + (y - mean) ** 2, 0) / xs.length);
-      res.ratios[fam][k] = { mean: Math.round(mean * 1000) / 1000, sd: Math.max(0.02, Math.round(sd * 1000) / 1000) };
+      res.ratios[fam][k] = { mean: Math.round(mean * 1000) / 1000, sd: Math.max(0.05, Math.round(sd * 1000) / 1000) };
     }
     const rt = R.map((r) => r.rating);
     res[fam + '_rating'] = Math.round((rt.reduce((x, y) => x + y, 0) / rt.length) * 100) / 100;

@@ -282,6 +282,12 @@ export class RoleEvaluator {
       if (last != null && this.match.time - last < 5) return;
       this.lastNeg[text] = this.match.time;
     }
+    // Petits gains répétés dans la même séquence (récupération, repli) : comptés une fois.
+    if (delta > 0 && delta <= 0.2 && text) {
+      const lp = (this.lastPos ||= {});
+      if (lp[text] != null && this.match.time - lp[text] < 3) return;
+      lp[text] = this.match.time;
+    }
     if (delta < 0 && auto) delta *= 0.5;
     this.pts[kind] += delta;
     if (kind in this.evid) this.evid[kind] += Math.abs(delta) >= 0.05 ? 1 : 0.25;
@@ -324,7 +330,7 @@ export class RoleEvaluator {
     if (!n || w < 4) return n ? 6 : clamp(10 * this.ratio(k, 0.72) - 1.6, 1, 10);
     // Écart-type plancher : la dispersion mesurée entre matchs IA est étroite ;
     // un écart de placement réel doit compter sans faire basculer la note.
-    const z = (this.ratio(k) - n.mean) / Math.max(n.sd, 0.035);
+    const z = (this.ratio(k) - n.mean) / Math.max(n.sd, 0.05);
     return clamp(6 + 3.2 * Math.tanh(z * 0.5), 1, 10);
   }
 

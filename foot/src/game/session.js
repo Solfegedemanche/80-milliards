@@ -58,6 +58,18 @@ export function createSession({ opponent = 'sablecourt', seed = 1, halfLength = 
   return { match, human, rival, coach, director, evaluator, commentary, controller, family, ledger };
 }
 
+/**
+ * Consigne de mentalité donnée par l'entraîneur (carrière) : le joueur la reçoit
+ * ET l'évaluation la prend pour référence. V1.2 : auparavant seule la mentalité
+ * du joueur changeait, et la suivre était compté comme un écart à la consigne.
+ */
+export function applyCoachMentality(session, mentality) {
+  if (!mentality) return session;
+  session.coach.mentality = mentality;
+  session.human.mentality = mentality;
+  return session;
+}
+
 /** Demande de ballon du joueur incarné : appel dans le couloir pendant ~3,5 s. */
 export function callForBall(session) {
   return !!requestBall(session.match, session.human);

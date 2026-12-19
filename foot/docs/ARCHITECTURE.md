@@ -495,3 +495,91 @@ Index `couloir-gauche.careers` + une entrée `couloir-gauche.career.<id>` par
 carrière. `migrateV1` importe une fois la sauvegarde V1 (`couloir-gauche.v1.save`)
 sans la modifier : l’archive `foot/v1/` continue de la lire. Données
 corrompues ignorées.
+
+## 13. V1.2 — habilités, expérience, entraînement, refonte
+
+### Habilités (`career/skills.js`, `engine/attrs.js`)
+Six groupes (Physique, Technique, Offensive, Défensive, Mentale, Gardien). Chaque
+habilité est **un attribut du moteur** (`ENGINE_SKILLS`) : aucune n’est
+décorative. `completeAttrs` complète les anciens profils (V1, V1.1) et dérive les
+agrégats internes `passing`, `technique`, `decisions` ; `aggression` et
+`workRate` sont des **traits** (tempérament), pas des habilités. Le moteur lit
+directement les habilités fines : frappe selon le geste (`strikeSkill` : finition,
+tir de loin, volée, tête), pied faible (`onWeakFoot`), passes courtes / longues,
+centres, contrôle, concentration (`lapse` : erreurs de fin de match), sorties et
+jeu au pied du gardien.
+
+### Expérience (`career/progression.js`, `rating/xp-ledger.js`)
+- Jauge 0–100 % par habilité ; à 100 % : +1 et la jauge repart du reliquat.
+- `XpLedger` écoute les événements du moteur pendant le match et crédite des
+  points bruts aux habilités sollicitées (passe → passes courtes / longues,
+  dribble → dribble + agilité, duel → marquage, arrêt → réflexes / placement…).
+  `matchRawXp` ajoute le travail sans ballon (placement, appels, volume de
+  course, concentration) au prorata du temps joué.
+- `season.matchXp` ramène le total brut d'un match à une enveloppe par poste
+  (`MATCH_RAW_NORM`, mesurée) bornée à 0,75–1,3, puis la répartit au prorata des
+  actions : les postes peu sollicités ne sont pas pénalisés, les très gros
+  matchs rapportent plus sans exploser.
+- `ratingMultiplier(note)` : 0,4 (note ≤ 3,7) → 0,85 (6,5) → 1,25 (9). La note fixe le
+  multiplicateur, les actions désignent les habilités.
+- `grantXp(store, brut, {key, mult, age, profile})` : `key` unique par source
+  (`w3:s1`, `w3:match`, `w3:alt`, `w3:event`) — une source déjà créditée est
+  refusée (pas de double XP, même en rechargeant). Facteur d'âge (16 ans : 1,3 ;
+  0,92 à 20 ans, 0,43 à 25, 0,08 à 30), talent individuel, rendements décroissants vers le plafond
+  (`marginFactor`).
+- Joué ou simulé : le même moteur produit les mêmes événements, donc le même
+  relevé ; aucune pénalité de simulation.
+
+### Entraînement (`career/training.js`)
+- `defaultProgram` / `setProgram(season, {mode, skills, saveDefault, intensity})`
+  : programme du coach (`recommendSkills` : poids du poste × marge, pénalité de
+  répétition) ou personnalisé (1 à 3 habilités) ; le programme par défaut
+  enregistré prépare chaque semaine et la semaine express.
+- `buildSessions` : deux ateliers ciblés + une opposition à thème. Pour chaque
+  habilité, des ateliers compatibles avec la famille (`FAMILY_DRILLS`,
+  vérifiés) et une variante (base, côté opposé, plus de pression, espace
+  réduit) ; habilités sans atelier : préparation athlétique ou travail
+  spécifique. `sessionRawXp` : 55 % à l'habilité de la séance, 15 % aux autres
+  du programme, le reste aux habilités naturelles de l'atelier.
+- `expressIntensity` : récupération si blessé ou fatigue ≥ 66, préférence du
+  joueur sinon (pas d'« intense » au-delà de 45 de fatigue).
+
+### Ateliers (`career/drills.js`, `ui/drill-screen.js`, `ui/renderer.js`)
+Nouveaux ateliers V1.2 : contrôle orienté, conservation à une touche,
+renversement, frappe de loin, reprise de volée, lecture de passe, arrêt sur tir.
+`VARIANTS` : miroir (sauf latéraux / ailiers, côté fixe), pression
+(adversaire supplémentaire, positions resserrées), espace réduit. Le rendu
+réserve la place de chaque joueur avant de poser les étiquettes
+(`placeLabel`), trace les lignes de passe, distingue partenaires (anneau plein)
+et adversaires (anneau pointillé), et garde l'orientation choisie à
+l'ouverture (`lockPortrait`). Options lettrées et colorées : un toucher
+prévisualise (trajectoire, détail, risque estimé), un second valide.
+
+### Notation
+- Normes mesurées par `tools/calibrate-v12.mjs` dans les contextes joués
+  (détection, championnat du centre, Match rapide), écart-type plancher 0,05
+  sur les ratios (placement, mouvement) pour éviter les notes extrêmes dues au
+  contexte.
+- `applyCoachMentality(session, m)` : la consigne de mentalité du coach est
+  donnée au joueur **et** sert de référence à l'évaluation. Avant la V1.2, la
+  carrière ne changeait que la mentalité du joueur : la suivre comptait comme
+  un écart (Consignes ≈ 4/10, placement mesuré sur une autre forme d'équipe).
+- Latéral : placement attendu selon le style adverse (`FB_PLACEMENT_BY_STYLE`).
+- Une même pénalité nommée n'est comptée qu'une fois par séquence (5 s) ; les
+  petits gains répétés (récupération, repli) une fois par 3 s.
+- Audit : `tools/audit-ratings-v12.mjs` (titulaire, entrée à la mi-temps,
+  Match rapide ; moyenne, dispersion, extrêmes, doublons, situations).
+
+### Sauvegardes (`career/save.js`, `career/migrate.js`)
+Nouvel espace `couloir-gauche.v12.careers` / `couloir-gauche.v12.career.<id>`
+(version 3). Les carrières V1.1 sont importées une fois (`importV11`) et
+converties (`upgradeCareer` : habilités dérivées des attributs, jauges amorcées
+par l'expérience partielle des anciens axes, programme, séances non faites
+reconstruites), les originales restent lisibles par `foot/v11/`.
+
+### Interface (`ui12.css`, `ui/career-ui.js`, `ui/season-ui.js`, `ui/art.js`)
+Coque `.g-shell` (barre haute, vue, navigation basse en cinq rubriques), plateau
+de tuiles `.g-board` défilant horizontalement en paysage (repli en grille en
+portrait), volets `.g-pane`. `#rotate` invite à tourner le téléphone (ignorable).
+`art.js` : maillot (`jerseySvg`, motif par club), illustrations de tuiles
+(`tileArt`).

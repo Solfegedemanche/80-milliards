@@ -23,7 +23,7 @@
 import { uOf, vOf } from '../core/frame.js';
 import { clamp, dist } from '../core/vec.js';
 import { shapeTarget, directOpponent } from '../engine/tactics.js';
-import { RATIO_NORMS, FB_NORM } from './norms.js';
+import { RATIO_NORMS, FB_NORM, FB_PLACEMENT_BY_STYLE } from './norms.js';
 
 const short = (p) => p.name.split(' ').slice(-1)[0];
 
@@ -253,6 +253,12 @@ export class PlayerEvaluator {
       if (last != null && this.match.time - last < 5) return;
       this.lastNeg[text] = this.match.time;
     }
+    // Petits gains répétés dans la même séquence (récupération, repli) : comptés une fois.
+    if (delta > 0 && delta <= 0.2 && text) {
+      const lp = (this.lastPos ||= {});
+      if (lp[text] != null && this.match.time - lp[text] < 3) return;
+      lp[text] = this.match.time;
+    }
     // Conséquence négative d'une décision prise par l'IA (instinct) : atténuée.
     if (delta < 0 && auto) delta *= 0.5;
     this.pts[kind] += delta;
@@ -291,9 +297,10 @@ export class PlayerEvaluator {
   }
 
   get subscores() {
-    const pn = RATIO_NORMS.FB?.placement;
+    const style = this.p.team.opponent?.club?.style;
+    const pn = FB_PLACEMENT_BY_STYLE[style] || RATIO_NORMS.FB?.placement;
     const placement = pn && this.acc.place[1] >= 4
-      ? clamp(6 + 3.2 * Math.tanh(((this.ratio('place') - pn.mean) / Math.max(pn.sd, 0.035)) * 0.5), 1, 10)
+      ? clamp(6 + 3.2 * Math.tanh(((this.ratio('place') - pn.mean) / Math.max(pn.sd, 0.05)) * 0.5), 1, 10)
       : clamp(10 * this.ratio('place', 0.75) - 1.6, 1, 10);
     const parts = [[this.ratio('posture', 1), 0.45]];
     if (this.coach?.tightMarking) parts.push([this.ratio('tight', 0.7), 0.25]);

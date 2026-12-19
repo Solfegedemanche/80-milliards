@@ -30,8 +30,10 @@ export function upgradeProfile(profile) {
 /** Saison V1.1 → V1.2 : magasin d'expérience, programme, séances (idempotent). */
 export function upgradeSeason(season, profile) {
   if (!season || typeof season !== 'object' || !season.me) return season;
-  if (season.v >= 2 && season.me.store) return season;
   const fam = season.family || profile.family || familyOfPosition(profile.position);
+  // Contexte du joueur pour les gains (âge, talent) : toujours présent après lecture.
+  if (!season.pp) season.pp = { family: fam, talent: profile.talent ?? 1, firstName: profile.firstName, lastName: profile.lastName, age: profile.age ?? 16 };
+  if (season.v >= 2 && season.me.store) return season;
   const me = season.me;
   const skills = skillsFromAttrs(me.attrs, fam);
   const store = createStore(skills);

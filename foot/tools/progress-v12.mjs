@@ -10,7 +10,7 @@ const ACS = ['mirevent', 'corvelune', 'hautepierre', 'portaurore', 'sablecourt',
 async function runOne(pos, i, half) {
   const { createRng } = await import('../src/core/rng.js');
   const { finalizeProfile, randomProfile } = await import('../src/career/player.js');
-  const { createSession, enterAtHalftime } = await import('../src/game/session.js');
+  const { createSession, enterAtHalftime, applyCoachMentality } = await import('../src/game/session.js');
   const S = await import('../src/career/season.js');
   const profile = finalizeProfile(randomProfile(createRng(500 + i * 13 + POS.indexOf(pos) * 101), pos));
   const c = { profile, detection: { seed: i + 1 }, signed: { academyId: ACS[i % ACS.length], status: 'offre', contract: '', playingLabel: '', season: 1, week: 1 } };
@@ -18,7 +18,7 @@ async function runOne(pos, i, half) {
   const engine = (s, p) => {
     const cfg = S.weekMatchConfig(s, p);
     const x = createSession({ homeClub: cfg.homeClub, awayClub: cfg.awayClub, slot: cfg.slot, player: cfg.player, seed: cfg.seed, halfLength: half, level: 'key', headless: true });
-    x.human.mentality = cfg.mentality;
+    applyCoachMentality(x, cfg.mentality);
     if (cfg.sub) enterAtHalftime(x, cfg.sub);
     x.match.runToEnd();
     const sum = S.summarizeLeagueMatch(x, { simulated: true });

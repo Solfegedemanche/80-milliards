@@ -29,7 +29,9 @@ export class PitchRenderer {
     c.height = Math.round(h * dpr);
     this.dpr = dpr;
     this.w = w; this.h = h;
-    this.portrait = h > w * 1.05;
+    // V1.2 : orientation verrouillable (ateliers) : elle ne change plus entre
+    // la lecture, le choix et l'exécution, même si le cadre est redimensionné.
+    this.portrait = this.lockPortrait != null ? this.lockPortrait : h > w * 1.05;
     const margin = 3.5; // mètres autour du terrain
     const lenPx = this.portrait ? h : w;
     const widPx = this.portrait ? w : h;
@@ -162,7 +164,10 @@ export class PitchRenderer {
   draw(match, alpha = 1) {
     const ctx = this.ctx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    this.placed = [];
     this.drawPitch();
+    // V1.2 : lignes de passe (porteur → partenaires), colorées selon la réussite estimée.
+    if (this.overlay?.lanes) for (const l of this.overlay.lanes) this.drawLane(match, l);
     // Ligne de hors-jeu de la défense adverse (discrète)
     if (this.overlay?.showLines) this.drawLines(match);
     // V1.1 : zones tactiques et trajectoires sous les joueurs.
@@ -175,6 +180,9 @@ export class PitchRenderer {
     // Ombres et corps
     // Mise en évidence (V0.2) : halo discret sous les joueurs concernés,
     // légère atténuation des autres, ballon souligné.
+    // Places des joueurs réservées d'abord : aucune étiquette ne les recouvre.
+    const rr = Math.max(5, this.s * 0.95) * 1.3;
+    for (const p of players) this.reserve(this.project(match, lerp(p).x, lerp(p).y), rr);
     const focus = this.overlay?.focus || null;
     if (focus) for (const p of players) if (focus.ids.has(p.id)) this.drawHalo(match, lerp(p), focus.k, p.id === focus.human);
     for (const p of players) {
@@ -186,7 +194,66 @@ export class PitchRenderer {
     if (focus?.ball) this.drawBallHalo(match, alpha, focus.k);
     this.drawBall(match, alpha);
     if (this.overlay?.rings) for (const r of this.overlay.rings) this.drawRing(match, r);
+    if (this.overlay?.markers) for (const mk of this.overlay.markers) this.drawMarker(match, mk);
     if (this.overlay?.tags) for (const t of this.overlay.tags) this.drawTag(match, t);
+  }
+
+  /**
+   * V1.2 : placement des étiquettes sans chevauchement. Essaie plusieurs
+   * positions autour du point d'ancrage (dessous, dessus, côtés) et garde la
+   * première libre ; sinon la moins chevauchante.
+   */
+  placeLabel(x, y, w, h, gap = 10) {
+    const cands = [[0, gap], [0, -gap - h], [gap + w / 2, -h / 2], [-gap - w / 2, -h / 2], [0, gap + h + 2], [0, -2 * gap - 2 * h]];
+    let best = null, bestO = Infinity;
+    for (const [dx, dy] of cands) {
+      const r = { x: x + dx - w / 2, y: y + dy, w, h };
+      let o = 0;
+      for (const q of this.placed) {
+        const ix = Math.max(0, Math.min(r.x + r.w, q.x + q.w) - Math.max(r.x, q.x));
+        const iy = Math.max(0, Math.min(r.y + r.h, q.y + q.h) - Math.max(r.y, q.y));
+        o += ix * iy;
+      }
+      if (r.x < 2 || r.x + r.w > this.w - 2 || r.y < 2 || r.y + r.h > this.h - 2) o += w * h * 0.5;
+      if (o < bestO) { bestO = o; best = r; }
+      if (o === 0) break;
+    }
+    this.placed.push(best);
+    return best;
+  }
+
+  /** Réserve la place d'un joueur (les étiquettes l'évitent). */
+  reserve(q, r) { this.placed?.push({ x: q.x - r, y: q.y - r, w: r * 2, h: r * 2 }); }
+
+  drawLane(match, l) {
+    const ctx = this.ctx;
+    const a = this.project(match, l.from.x, l.from.y), b = this.project(match, l.to.x, l.to.y);
+    const p = l.p ?? 0.5;
+    const col = l.color || (p >= 0.7 ? '110,231,160' : p >= 0.45 ? '255,226,122' : '255,122,107');
+    ctx.save();
+    ctx.strokeStyle = `rgba(${col},${l.alpha ?? 0.5})`;
+    ctx.lineWidth = l.width || 2;
+    ctx.setLineDash(l.dash ? [5, 5] : []);
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    ctx.restore();
+  }
+
+  /** Repère numéroté (explication visuelle après le choix). */
+  drawMarker(match, mk) {
+    const ctx = this.ctx;
+    const q = this.project(match, mk.at.x, mk.at.y);
+    ctx.save();
+    ctx.fillStyle = mk.color || '#ffe27a';
+    ctx.strokeStyle = 'rgba(10,14,22,0.9)';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(q.x, q.y, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#0a0e16';
+    ctx.font = '900 11px Inter, system-ui, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(mk.label, q.x, q.y + 0.5);
+    this.placed?.push({ x: q.x - 10, y: q.y - 10, w: 20, h: 20 });
+    ctx.restore();
   }
 
   /** Zone tactique : disque ou rectangle translucide (repère monde), avec étiquette. */
@@ -244,12 +311,13 @@ export class PitchRenderer {
     ctx.save();
     ctx.font = '700 10.5px Inter, system-ui, sans-serif';
     const tw = ctx.measureText(t.text).width + 10;
-    const y = q.y + Math.max(9, this.s * 1.2) + 2;
+    const r = this.placeLabel(q.x, q.y, tw, 16, Math.max(9, this.s * 1.2) + 2);
     ctx.fillStyle = t.bg || 'rgba(10,14,22,0.82)';
-    roundRect(ctx, q.x - tw / 2, y, tw, 16, 7); ctx.fill();
+    roundRect(ctx, r.x, r.y, tw, 16, 7); ctx.fill();
+    if (t.edge) { ctx.strokeStyle = t.edge; ctx.lineWidth = 1.5; ctx.stroke(); }
     ctx.fillStyle = t.color || '#fff';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(t.text, q.x, y + 8.5);
+    ctx.fillText(t.text, r.x + tw / 2, r.y + 8.5);
     ctx.restore();
   }
 
@@ -314,10 +382,20 @@ export class PitchRenderer {
       const label = 'VOUS';
       ctx.font = `800 ${Math.max(9, r * 0.95)}px Inter, system-ui, sans-serif`;
       const tw = ctx.measureText(label).width + 10;
-      ctx.fillStyle = 'rgba(10,14,22,0.85)';
-      roundRect(ctx, q.x - tw / 2, q.y - r * 3.4 - 8, tw, 16, 8); ctx.fill();
-      ctx.fillStyle = '#fff';
-      ctx.fillText(label, q.x, q.y - r * 3.4);
+      const lr = this.placeLabel(q.x, q.y, tw, 16, r * 2.2);
+      ctx.fillStyle = '#ffffff';
+      roundRect(ctx, lr.x, lr.y, tw, 16, 8); ctx.fill();
+      ctx.fillStyle = '#0a0e16';
+      ctx.fillText(label, lr.x + tw / 2, lr.y + 8.5);
+    } else if (this.teamMarks) {
+      // V1.2 (ateliers) : partenaire = anneau plein, adversaire = anneau en tirets.
+      const mate = p.team.index === this.viewTeam;
+      ctx.save();
+      ctx.strokeStyle = mate ? 'rgba(191,248,228,0.9)' : 'rgba(255,170,150,0.95)';
+      ctx.lineWidth = 1.6;
+      if (!mate) ctx.setLineDash([3, 2.5]);
+      ctx.beginPath(); ctx.arc(q.x, q.y, r * 1.45, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
     }
     if (p.yellow && !p.sentOff) {
       ctx.fillStyle = '#ffd400';
@@ -389,13 +467,14 @@ export class PitchRenderer {
     ctx.lineTo(q.x - Math.cos(ang + 0.45) * h, q.y - Math.sin(ang + 0.45) * h);
     ctx.fill();
     if (a.label) {
-      ctx.font = '700 11px Inter, system-ui, sans-serif';
-      const tw = ctx.measureText(a.label).width + 10;
-      ctx.fillStyle = 'rgba(10,14,22,0.85)';
-      roundRect(ctx, q.x - tw / 2, q.y - 24, tw, 17, 8); ctx.fill();
+      ctx.font = '900 12px Inter, system-ui, sans-serif';
+      const tw = Math.max(20, ctx.measureText(a.label).width + 10);
+      const r = this.placeLabel(q.x, q.y, tw, 18, 8);
       ctx.fillStyle = a.color || '#fff';
+      roundRect(ctx, r.x, r.y, tw, 18, 9); ctx.fill();
+      ctx.fillStyle = '#0a0e16';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(a.label, q.x, q.y - 15.5);
+      ctx.fillText(a.label, r.x + tw / 2, r.y + 9.5);
     }
     ctx.restore();
   }

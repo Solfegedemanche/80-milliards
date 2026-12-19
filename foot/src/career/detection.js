@@ -14,10 +14,10 @@ export const TACTIC_REPS = 2;
 export const MATCH_HALF = 600; // 2 × 10 min simulées
 
 /** Cherche une graine où l'atelier aboutit bien à une décision (mise en place robuste). */
-export function findDrillSeed(templateId, profile, base) {
-  for (let k = 0; k < 8; k++) {
+export function findDrillSeed(templateId, profile, base, variant = 0) {
+  for (let k = 0; k < 16; k++) {
     const seed = base + k * 37;
-    const r = new DrillRun({ templateId, profile, seed });
+    const r = new DrillRun({ templateId, profile, seed, variant });
     while (r.state === 'build') r.step();
     if (r.state === 'decision') return seed;
   }

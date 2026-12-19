@@ -175,7 +175,9 @@ function buildLeague(season, ac) {
     const games = [];
     for (let i = 0; i < arr.length / 2; i++) {
       const a = arr[i], b = arr[arr.length - 1 - i];
-      games.push((r + i) % 2 ? { h: b, a } : { h: a, a: b });
+      // Alternance domicile/extérieur : le pivot alterne chaque journée, les autres
+      // selon leur rang (ils glissent d'un cran par journée) — au plus 2 de suite.
+      games.push((i === 0 ? r % 2 : i % 2) ? { h: b, a } : { h: a, a: b });
     }
     rounds.push(games);
     arr.splice(1, 0, arr.pop());
@@ -987,6 +989,7 @@ export function chooseAlternative(season, altId) {
 /** Clôt la semaine et ouvre la suivante (ou termine les huit semaines). */
 export function closeWeek(season, profile) {
   const cur = season.cur;
+  if (season.phase === 'done' || !cur) return season; // jamais au-delà de la huitième semaine
   if (cur.step !== 'review') throw new Error('Semaine non terminée');
   const me = season.me;
   if (me.injured) me.injured = 0;
@@ -1008,6 +1011,7 @@ export function closeWeek(season, profile) {
 
 /** Semaine entièrement simulée (tests, « gestion rapide » complète). */
 export function simulateWeek(season, profile, { simulateMatch = null, alt = 'individual' } = {}) {
+  if (season.phase === 'done' || !season.cur) return season;
   if (season.cur.step === 'plan') confirmPlan(season);
   if (season.cur.step === 'training') simulateTraining(season);
   if (season.cur.step === 'event') resolveEvent(season, profile, season.cur.event.choices[0].id);
