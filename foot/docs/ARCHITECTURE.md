@@ -675,3 +675,32 @@ envoi TestFlight « test interne uniquement »). Les secrets Apple sont dans l'e
 `couloir-gauche.app.boot` (iOS seulement, `recordBoot()` de `platform.js`) : nombre de lancements et
 dernière erreur JS, relu par le simulateur pour vérifier démarrage, plugin Preferences réel et
 restauration après effacement de WebKit. Guide utilisateur : `app-ios/GUIDE-IPHONE.md`.
+
+
+## 17. V1.3 — saisons complètes, parcours, monde vivant
+
+Nouveaux modules (`src/career/`) :
+
+| Module | Rôle |
+|---|---|
+| `calendar.js` | calendriers (`buildCalendar('first'|'full')`), dates sportives, championnat aller-retour (`doubleRoundRobin`, `completeFixtures`), simulation de journées (`simulateRound`, Poisson), coupe à élimination directe (`createCup`, `playCupRound`), classement (`leagueTable`) |
+| `world.js` | catégories (`CAT`, `eligible`), clubs (centres, formateurs, pros, amateurs) avec niveaux par catégorie, joueurs persistants (`makePlayer`, `fillSquad`), croissance (`annualGrowth`, `weeklyGrowth`), intersaison du monde (`advanceWorld` : progression, promotions, libérations, retraites, recrutement, dérive des niveaux) |
+| `pathway.js` | réputation par interlocuteur (`repAfterMatch`, `repWeekly`), jalons (`milestone`), objectifs, mérite (`meritOf`) et seuils (`thresholdOf`), décision de fin de saison (`seasonDecision`), offres (`makeOffers`), perspectives ; bases V1.4 (`contractFor`, `emptyMarket`) |
+| `history.js` | fiche de saison (`seasonRecord`), récompenses, statistiques par poste, totaux de carrière |
+| `journey.js` | modèle de carrière 3 : création (`ensureSeason`), migration (`upgradeTo13`), fin de saison (`endSeason`), réponse du joueur (`resolveIntersaison`), nouvelle saison (`startSeason`) |
+| `pace.js` | match rapide statistique (`quickMatch`, calibré sur le moteur), avance rapide (`advance`) avec arrêts (`stopBefore`) |
+
+`season.js` reste le cœur de la semaine (programme, séances, événements,
+sélection, match, bilan) ; il lit désormais le calendrier (`calWeek`,
+`fixtureOf`), gère convocations, séances avec le groupe supérieur, blessures
+graduées, surclassement en cours de saison (`switchCategory`) et fait jouer les
+autres compétitions (`playOtherRounds`).
+
+Flux d’une saison :
+`createSeason → (startWeek → plan → séances → événement → sélection → match → bilan → closeWeek)* → phase 'over' → endSeason → career.pending → resolveIntersaison → startSeason`.
+
+Les effectifs sont « empruntés » au monde pendant la saison (`checkout`) et lui
+sont rendus à la fin (`checkin`) avant `advanceWorld`.
+
+Sauvegardes : espace `couloir-gauche.v13.*` (version 4) ; `importV12` convertit
+une fois chaque carrière V1.2 sans toucher à l’original. Tests : `tests/v13.test.js`.
