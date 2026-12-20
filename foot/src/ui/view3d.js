@@ -110,7 +110,7 @@ export class PitchView3D {
       hdir = { x: -d.x, y: -d.y };
       target = { x: h.x + d.x * 7, y: h.y + d.y * 7, z: 0.8 };
     } else {
-      const az = (cfg.az * Math.PI) / 180;
+      const az = ((cfg.az || 0) * Math.PI) / 180;
       hdir = { x: -Math.sin(az), y: -Math.cos(az) };
       target = { x: cu, y: cv, z: 0 };
     }
@@ -129,7 +129,7 @@ export class PitchView3D {
       place(hi, tgt);
       return hi;
     };
-    if (this.cam === 'joueur') {
+    if (this.cam === 'joueur' && f && f.human) {
       // Derrière le joueur : distance bornée (on garde le point de vue rapproché).
       let d = solve(target);
       if (d > 26) { d = 26; place(d, target); }
@@ -555,6 +555,7 @@ export class PitchView3D {
     const c = this.toCam(B);
     const q = c.z > NEAR ? this.camToScreen(c) : null;
     const m = 18;
+    if (!Number.isFinite(c.z)) return;
     if (q && q.x > m && q.x < this.w - m && q.y > m && q.y < this.h - m) return;
     // Direction écran du ballon (derrière la caméra : on inverse la profondeur).
     let dx = c.x, dy = -c.y;

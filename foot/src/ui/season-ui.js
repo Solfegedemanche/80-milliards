@@ -238,7 +238,7 @@ function playerCard(p, me, ac) {
   return `<div class="pcard" style="--club1:${ac.colors[0]};--club2:${ac.colors[1]}">
     <div class="pc-ovr">${me.ovr}<small>Niveau</small></div><div class="pc-pos">${esc(POSITIONS[p.position].abbr)}</div>
     <div class="pc-jersey">${jerseySvg(ac.colors, p.number, { pattern: kitPattern(ac.id), size: 76, id: 'pjs' })}</div>
-    <div class="pc-art">${avatarSvg(p, { kit: ac.colors, size: 170, id: 'pav' })}</div>
+    <div class="pc-art">${avatarSvg(p, { kit: ac.colors, size: 170, id: 'pav', clubId: ac.id })}</div>
     <div class="pc-name">${esc(p.firstName)} ${esc(p.lastName)}</div>
     <div class="pc-sub">${esc(POSITIONS[p.position].label)} · ${p.age} ans · n° ${p.number}</div></div>`;
 }

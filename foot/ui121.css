@@ -51,7 +51,9 @@ html, body { overflow-x: hidden; }
 #drill .drill-body .opt12 .opt { min-height: 44px; padding: 6px 8px; gap: 8px; }
 #drill .drill-body .opt12 .opt .n { width: 26px; height: 26px; }
 #drill .drill-body .opt12 .opt b { font-size: 13.5px; line-height: 1.2; }
-#drill .drill-body .opt-detail { margin-top: 8px; }
+/* display: contents : le bouton « Valider » colle au bas du panneau défilant (et non de ce bloc). */
+#drill .drill-body .opt-detail { display: contents; }
+#drill .drill-body .opt-detail > .od, #drill .drill-body .opt-detail > .fine { margin-top: 8px; }
 /* Valider / Continuer : collés en bas du panneau, jamais masqués. */
 #drill .drill-body #dGo, #drill .drill-body .btn-row { position: sticky; bottom: 0; z-index: 2; }
 #drill .drill-body #dGo { width: 100%; margin: 8px 0 0; min-height: 46px; box-shadow: 0 -10px 14px rgba(7, 13, 28, 0.95); }
@@ -139,4 +141,31 @@ html, body { overflow-x: hidden; }
 }
 @media (orientation: landscape) and (max-height: 560px) and (min-width: 860px) {
   .season12 .g-board { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+/* V1.2.1 : invitation à l'installation (iOS Safari uniquement) */
+.install-hint { position: fixed; z-index: 900; right: calc(10px + env(safe-area-inset-right, 0px)); top: calc(8px + env(safe-area-inset-top, 0px));
+  display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 14px; border-radius: 999px; background: rgba(12, 20, 34, 0.94);
+  border: 1px solid rgba(200, 245, 60, 0.45); color: #e8eef6; font-size: 12px; box-shadow: 0 6px 20px rgba(0,0,0,0.4); max-width: min(360px, calc(100vw - 24px)); }
+body:not([data-screen="home"]) .install-hint { display: none; }
+.install-hint b { color: #d6f75a; font-weight: 700; }
+.install-hint button { border: 0; background: rgba(255,255,255,0.1); color: #fff; width: 32px; height: 32px; flex: none; border-radius: 50%; font-size: 18px; line-height: 1; cursor: pointer; }
+
+/* V1.2.1 : feuille de décision du match en paysage court (iPhone avec barres
+   Safari) : options côte à côte, toutes visibles sans défilement ; le terrain
+   reste visible au-dessus. Le moteur et les choix sont inchangés. */
+@media (orientation: landscape) and (max-height: 500px) {
+  #match .sheet { width: min(980px, calc(100% - 12px - var(--sa-l, 0px) - var(--sa-r, 0px))); padding: 7px 9px 6px; max-height: calc(100dvh - 54px); bottom: calc(4px + env(safe-area-inset-bottom, 0px)); }
+  #match .sheet h3 { font-size: 14px; margin: 0; }
+  #match .sheet p { font-size: 11.5px; line-height: 1.3; }
+  #match .sheet-kicker { font-size: 9.5px; }
+  #match .sheet .replay { min-height: 32px; padding: 0 10px; font-size: 12px; }
+  #match .sheet .options { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px; margin-top: 6px; }
+  #match .sheet .opt { grid-template-columns: 22px 1fr; grid-template-rows: auto auto; align-items: start; min-height: 44px; padding: 6px 7px; gap: 2px 6px; }
+  #match .sheet .opt .n { width: 22px; height: 22px; font-size: 12px; grid-row: 1 / span 2; }
+  #match .sheet .opt b { font-size: 12.5px; line-height: 1.2; }
+  #match .sheet .opt small { font-size: 10.5px; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  #match .sheet .opt .tags { grid-column: 2; flex-direction: row; flex-wrap: wrap; justify-content: flex-start; gap: 3px; }
+  #match .sheet .tag { font-size: 9.5px; padding: 1px 5px; }
+  #match .sheet-foot { display: none; }
 }

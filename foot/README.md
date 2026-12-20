@@ -1,4 +1,4 @@
-# Couloir gauche — V1.2 : jeu mobile en paysage, habilités, progression par l’expérience
+# Couloir gauche — V1.2.1 : exercices en 2,5D, ergonomie mobile, nouvelle identité visuelle
 
 RPG de carrière footballistique **original**. Chaque joueur construit sa propre
 histoire, quel que soit son poste : création du personnage à 16 ans,
@@ -10,6 +10,16 @@ Le moteur de match 2D des V0 à V0.2 est conservé : il fait désormais vivre
 défensif, relayeur, milieu offensif, ailier, avant-centre), chacune avec ses
 propres situations, décisions, statistiques et critères d’évaluation.
 
+> V1.2.1 : les exercices s'affichent au choix en **vue tactique 2D** ou en
+> **2,5D** (caméras haute, oblique et « joueur » : silhouettes orientées,
+> ballon avec ombre et hauteur, aperçu de chaque option avant validation).
+> Le moteur, les choix et la notation sont inchangés : même graine et mêmes
+> décisions donnent le même résultat quel que soit l'affichage. Mise en page
+> repensée pour la surface réelle des smartphones en paysage (barres du
+> navigateur, zones sûres), installation sur l'écran d'accueil (PWA), portraits
+> semi-réalistes personnalisables et illustrations redessinées. Les matchs
+> restent en 2D. Voir `docs/BILAN-V1.2.1.md`. La V1.2 est archivée sous `foot/v12/`.
+>
 > V1.2 : refonte graphique (paysage d’abord, grandes tuiles, menu de carrière
 > en cinq rubriques), **habilités** détaillées et **jauges d’expérience**,
 > entraînement au choix (coach, personnalisé, express), ateliers variés et
@@ -24,7 +34,7 @@ propres situations, décisions, statistiques et critères d’évaluation.
 > des huit semaines annoncé). Saisons, contrats professionnels, transferts et
 > progression pluriannuelle : versions suivantes. Bilan et limites :
 > `docs/BILAN-V1.md`. Versions précédentes archivées et jouables :
-> `foot/v0/`, `foot/v01/`, `foot/v02/`, `foot/v1/`, `foot/v11/`.
+> `foot/v0/`, `foot/v01/`, `foot/v02/`, `foot/v1/`, `foot/v11/`, `foot/v12/`.
 
 ## Lancer le prototype
 

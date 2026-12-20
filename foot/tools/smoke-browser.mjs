@@ -30,6 +30,8 @@ async function run(name, ctxOpts) {
   page.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(`${name}: ${m.text()}`); });
   await page.goto(`http://localhost:${port}/index.html`);
+  // V1.2 : en portrait, l'invitation à tourner le téléphone se refuse d'un geste.
+  if (await page.isVisible('#rotateOk')) await page.click('#rotateOk');
   await page.screenshot({ path: join(outDir, `${name}-home.png`) });
   await page.click('#hQuick'); // V1 : accueil → match rapide
   await page.screenshot({ path: join(outDir, `${name}-setup.png`) });
