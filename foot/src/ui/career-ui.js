@@ -5,6 +5,8 @@
 import { openDrill } from './drill-screen.js';
 import { avatarSvg, crestSvg, flagSvg, sceneSvg, tileArt, jerseySvg, kitPattern } from './art.js';
 import { BEARDS, FACES, resolveLook } from './look.js';
+import { exportCareers, exportFileName, importCareers } from '../career/transfer.js';
+import { exportTextFile, flushStorage, isNative, onBackground, pickTextFile, platformName, platformStorage } from '../platform/platform.js';
 import { POSITIONS, FAMILIES } from '../roles/roles.js';
 import { roleBriefing } from '../roles/briefing.js';
 import { MENTALITIES } from '../tactics/instructions.js';
@@ -20,7 +22,7 @@ import {
 } from '../career/detection.js';
 import { ACADEMIES, DIMENSIONS, academyById } from '../career/academies.js';
 import { closeDetection, confirmProfile, newCareer, signOffer } from '../career/career.js';
-import { defaultStorage, deleteCareer, listCareers, loadCareer, newCareerId, saveCareer } from '../career/save.js';
+import { deleteCareer, listCareers, loadCareer, newCareerId, saveCareer } from '../career/save.js';
 import { ensureSeason } from '../career/season.js';
 import { initSeasonUI, renderSeason } from './season-ui.js';
 import { STORIES } from '../stories/index.js';
@@ -90,7 +92,9 @@ function renderHome() {
         <button class="ct-open" data-open="${esc(e.id)}"><span class="t-k">${esc(posLabel(e.position))}</span><span class="t-h">${esc(e.name)}</span><span class="t-s">${esc(summaryLabel(e))}${e.importedFrom ? ` · importée (${e.importedFrom === 'v1' ? 'V1' : 'V1.1'})` : ''}</span></button>
         <button class="icon-btn del" data-del="${esc(e.id)}" aria-label="Supprimer la carrière ${esc(e.name)}" title="Supprimer">✕</button></div>`; }).join('')}
       ${last ? `<div class="tile ghost home-del"><span class="t-k">${esc(last.name)}</span><span class="t-s">Supprimer cette carrière</span><button class="icon-btn del" data-del="${esc(last.id)}" aria-label="Supprimer la carrière ${esc(last.name)}" title="Supprimer">✕</button></div>` : ''}
-      <div class="tile ghost"><span class="t-k">À propos</span><span class="t-s">Équipes, centres et joueurs fictifs. Carrières sauvegardées sur cet appareil ; celles de la V1.1 sont importées automatiquement (les originales restent intactes).</span></div>
+      <div class="tile ghost save-tile"><span class="t-k">Sauvegardes</span><span class="t-s">${isNative() ? 'Carrières enregistrées dans l’application.' : 'Carrières enregistrées dans ce navigateur.'} Transférez-les entre le navigateur et l’application iPhone.</span>
+        <span class="save-actions"><button class="g-btn ghost" id="hExport" ${list.length ? '' : 'disabled'}>Exporter</button><button class="g-btn ghost" id="hImport">Importer</button></span></div>
+      <div class="tile ghost"><span class="t-k">À propos</span><span class="t-s">Équipes, centres et joueurs fictifs. Les carrières de la V1.1 sont importées automatiquement (les originales restent intactes).</span></div>
     </div></main></div>`;
   $$('#home [data-open]').forEach((b) => b.addEventListener('click', () => openCareer(b.dataset.open)));
   $$('#home [data-del]').forEach((b) => b.addEventListener('click', (ev) => {
@@ -113,6 +117,32 @@ function renderHome() {
   $('#hNew0')?.addEventListener('click', startNew);
   $('#hStories').addEventListener('click', () => { renderStories(); showScreen('stories'); });
   $('#hQuick').addEventListener('click', () => showScreen('setup'));
+  $('#hExport')?.addEventListener('click', exportAll);
+  $('#hImport')?.addEventListener('click', importFile);
+}
+
+// V1.2.1 : transfert des carrières (navigateur ↔ application iPhone).
+async function exportAll() {
+  persist();
+  const data = exportCareers(storage, { app: platformName() });
+  if (!data.careers.length) { flash('Aucune carrière à exporter.'); return; }
+  try {
+    const msg = await exportTextFile(JSON.stringify(data), exportFileName());
+    flash(`${data.careers.length} carrière${data.careers.length > 1 ? 's' : ''} exportée${data.careers.length > 1 ? 's' : ''}. ${msg}`);
+  } catch (e) { flash('Export impossible sur cet appareil.'); }
+}
+async function importFile() {
+  const text = await pickTextFile();
+  if (text == null) return;
+  const r = importCareers(text, storage);
+  if (r.error) { flash(r.error); return; }
+  await flushStorage();
+  const parts = [];
+  if (r.imported.length) parts.push(`${r.imported.length} carrière${r.imported.length > 1 ? 's' : ''} importée${r.imported.length > 1 ? 's' : ''}${r.imported.some((x) => x.renamed) ? ' (copies ajoutées à côté des versions existantes)' : ''}`);
+  if (r.skipped.length) parts.push(`${r.skipped.length} déjà présente${r.skipped.length > 1 ? 's' : ''}`);
+  if (r.invalid) parts.push(`${r.invalid} illisible${r.invalid > 1 ? 's' : ''}`);
+  flash(parts.join(' · ') + '.');
+  renderHome();
 }
 
 function openCareer(id) {
@@ -344,7 +374,7 @@ function flash(text) {
   el.textContent = text;
   el.classList.add('show');
   clearTimeout(flash.t);
-  flash.t = setTimeout(() => el.classList.remove('show'), 2600);
+  flash.t = setTimeout(() => el.classList.remove('show'), Math.min(6000, Math.max(2600, String(text).length * 45)));
 }
 
 // ================================================================ journée de détection
@@ -572,7 +602,9 @@ function renderAcademy() {
 // ================================================================ démarrage
 export function initCareerUI(h) {
   hooks = { ...hooks, ...h };
-  storage = defaultStorage();
+  storage = platformStorage();
+  // Mise en arrière-plan : sauvegarde immédiate (l'app peut être fermée par le système).
+  onBackground(() => persist());
   const setupBack = document.createElement('button');
   setupBack.className = 'ghost back';
   setupBack.textContent = '‹ Accueil';
@@ -607,7 +639,7 @@ function installHint() {
     const ua = navigator.userAgent || '';
     const ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
-    if (!ios || standalone || localStorage.getItem('cg.installHint')) return;
+    if (isNative() || !ios || standalone || localStorage.getItem('cg.installHint')) return;
     const el = document.createElement('div');
     el.className = 'install-hint';
     el.setAttribute('role', 'note');

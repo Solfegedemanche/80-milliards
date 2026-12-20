@@ -635,3 +635,32 @@ portrait), volets `.g-pane`. `#rotate` invite à tourner le téléphone (ignorab
 - PWA : manifeste `display: standalone`, sans verrouillage d'orientation ni
   service worker (pas de cache hors ligne : une mise à jour du site est vue
   immédiatement). Invitation discrète à l'installation sur iOS Safari.
+
+## 15. Application iOS (Capacitor) — `foot/app-ios/`
+
+Même code que le web : `app-ios/scripts/build-web.mjs` copie `index.html`, les CSS, `src/` et
+`icons/` dans `app-ios/www/` (contrôle des imports, aucune URL distante), puis `cap sync ios`
+les place dans le projet Xcode (`app-ios/ios/App`). Aucune modification du moteur ni de la carrière.
+
+- `src/platform/platform.js` (partagé) : `isNative()` / `platformName()` ; `native(plugin, méthode, options)`
+  appelle un plugin Capacitor sans bundler (`Capacitor.Plugins` ou `Capacitor.nativePromise`) et rend
+  `null` sur le web. `platformStorage()` : sur iOS, enveloppe de `localStorage` qui recopie chaque clé
+  `couloir-gauche.*` dans *Preferences* (stockage natif) ; `restoreStorage()` au démarrage recharge ce
+  qui manquerait dans la vue web. `exportTextFile()` (iOS : Filesystem › Documents puis Share ; web :
+  téléchargement), `pickTextFile()`, `onBackground()` / `onForeground()` (visibilité + plugin App),
+  `bootPlatform()` (classes `app-native app-ios` / `app-web`, restauration).
+- `src/career/transfer.js` : format `couloir-gauche/carrieres` v1 ; `exportCareers()` met les
+  enregistrements V1.2 bruts dans un JSON ; `importCareers()` valide (format, version, taille, id),
+  n'écrase jamais (identique : ignorée ; différente au même id : copie sous un nouvel id), puis passe
+  par `loadCareer` / `saveCareer` pour la validation et l'index.
+- `ui/app.js` : passage en arrière-plan pendant un match → pause (le temps de décision est figé).
+  `ui/career-ui.js` : sauvegarde immédiate en arrière-plan, tuile Sauvegardes (Exporter / Importer).
+- `ui121.css`, section « iPhone plein écran » : retraits `env(safe-area-inset-*)` des écrans qui ne
+  les géraient pas, plateau d'accueil en grille qui tient dans la largeur, tuiles qui grandissent
+  avec leur contenu en paysage court. Profite aussi au site.
+- Natif : `Info.plist` (paysage seul, plein écran, barre d'état masquée, partage de fichiers,
+  `ITSAppUsesNonExemptEncryption = NO`), `App.swift` (barre d'état et indicateur d'accueil discrets),
+  icône et écran de lancement générés par `scripts/make-assets.py`.
+- Tests : `tests/app-ios.test.js` (aller-retour web ↔ app, non-écrasement, fichiers invalides,
+  stockage natif simulé). Audit : `app-ios/scripts/audit-iphone.mjs` (6 tailles d'iPhone, zones sûres
+  émulées par le protocole DevTools, pont Capacitor simulé).
