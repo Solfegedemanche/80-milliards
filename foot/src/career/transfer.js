@@ -5,23 +5,24 @@
 // V1.2, version 3). L'import n'écrase jamais une carrière existante : une
 // carrière identique déjà présente est ignorée ; une carrière au même
 // identifiant mais différente est ajoutée sous un nouvel identifiant.
-import { CAREER12_PREFIX, V12_VERSION, deleteCareer, listCareers, loadCareer, newCareerId, saveCareer } from './save.js';
+import { CURRENT_PREFIX, CURRENT_VERSION, V12_VERSION, deleteCareer, listCareers, loadCareer, newCareerId, saveCareer } from './save.js';
+import { upgradeCareer } from './migrate.js';
 
 export const EXPORT_FORMAT = 'couloir-gauche/carrieres';
 export const EXPORT_VERSION = 1;
 const MAX_BYTES = 20 * 1024 * 1024;
 
 function rawRecord(storage, id) {
-  try { const s = storage.getItem(CAREER12_PREFIX + id); return s ? JSON.parse(s) : null; } catch { return null; }
+  try { const s = storage.getItem(CURRENT_PREFIX + id); return s ? JSON.parse(s) : null; } catch { return null; }
 }
 
 /** Objet d'export de toutes les carrières (ou de celles dont l'id est listé). */
-export function exportCareers(storage, { ids = null, app = 'web', game = '1.2.1' } = {}) {
+export function exportCareers(storage, { ids = null, app = 'web', game = '1.3.0' } = {}) {
   const list = listCareers(storage).filter((e) => !ids || ids.includes(e.id));
   const careers = [];
   for (const e of list) {
     const rec = rawRecord(storage, e.id);
-    if (!rec || rec.version !== V12_VERSION || !rec.career) continue;
+    if (!rec || rec.version !== V12_VERSION && rec.version !== CURRENT_VERSION || !rec.career) continue;
     careers.push({ id: e.id, name: e.name, savedAt: rec.savedAt, record: rec });
   }
   return { format: EXPORT_FORMAT, version: EXPORT_VERSION, exportedAt: new Date().toISOString(), from: app, game, careers };
@@ -48,13 +49,16 @@ export function importCareers(input, storage) {
   for (const c of data.careers) {
     const rec = c && c.record;
     const name = (c && c.name) || 'Carrière';
-    if (!rec || rec.version !== V12_VERSION || !rec.career || typeof rec.career !== 'object' || typeof c.id !== 'string' || !/^[\w-]{1,64}$/.test(c.id)) { out.invalid++; continue; }
+    if (!rec || rec.version !== V12_VERSION && rec.version !== CURRENT_VERSION || !rec.career || typeof rec.career !== 'object' || typeof c.id !== 'string' || !/^[\w-]{1,64}$/.test(c.id)) { out.invalid++; continue; }
+    // Un export V1.2.1 est converti au format courant (aucune donnée perdue).
+    if (rec.version === V12_VERSION) { try { c.record = { version: CURRENT_VERSION, savedAt: rec.savedAt, career: upgradeCareer(rec.career) }; } catch { out.invalid++; continue; } }
+    const rec2 = c.record;
     const existing = rawRecord(storage, c.id);
-    if (existing && JSON.stringify(existing.career) === JSON.stringify(rec.career)) { out.skipped.push({ name, reason: 'déjà présente' }); continue; }
+    if (existing && JSON.stringify(existing.career) === JSON.stringify(rec2.career)) { out.skipped.push({ name, reason: 'déjà présente' }); continue; }
     const id = existing ? newCareerId() : c.id;
     // Écriture brute puis relecture par le chargeur normal : seules les
     // carrières que le jeu sait ouvrir sont conservées.
-    try { storage.setItem(CAREER12_PREFIX + id, JSON.stringify(rec)); } catch { out.invalid++; continue; }
+    try { storage.setItem(CURRENT_PREFIX + id, JSON.stringify(rec2)); } catch { out.invalid++; continue; }
     let loaded = null;
     try { loaded = loadCareer(id, storage); } catch { loaded = null; }
     if (!loaded) { deleteCareer(id, storage); out.invalid++; continue; }

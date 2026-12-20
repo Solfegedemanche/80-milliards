@@ -10,7 +10,7 @@ import { academyById } from './academies.js';
 export const STAGES = ['creation', 'detection', 'offers', 'signed'];
 
 export function newCareer(mode = 'libre', storyId = null) {
-  return { v: 1, model: 2, mode, storyId, stage: 'creation', draft: null, profile: null, detection: null, recruitment: null, signed: null, log: [] };
+  return { v: 1, model: 3, mode, storyId, stage: 'creation', draft: null, profile: null, detection: null, recruitment: null, signed: null, log: [] };
 }
 
 /** Valide le profil créé et ouvre la journée de détection. */

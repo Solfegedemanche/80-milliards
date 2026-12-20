@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { createRng } from '../src/core/rng.js';
 import { finalizeProfile, randomProfile } from '../src/career/player.js';
 import { newCareer } from '../src/career/career.js';
-import { listCareers, loadCareer, memoryStorage, saveCareer, CAREER12_PREFIX } from '../src/career/save.js';
+import { listCareers, loadCareer, memoryStorage, saveCareer, CURRENT_PREFIX } from '../src/career/save.js';
 import { EXPORT_FORMAT, exportCareers, exportFileName, importCareers } from '../src/career/transfer.js';
 
 const careerFor = (pos, seed) => {
@@ -52,7 +52,7 @@ function saveAndGet(c) { const s = memoryStorage(); saveCareer('c1', c, s); retu
 test('import : fichiers invalides refusés sans rien modifier', () => {
   const s = memoryStorage();
   saveCareer('c1', careerFor('ST', 3), s);
-  const before = JSON.stringify([...Array(10)].map((_, i) => s.getItem(CAREER12_PREFIX + 'c1')));
+  const before = JSON.stringify([...Array(10)].map((_, i) => s.getItem(CURRENT_PREFIX + 'c1')));
   for (const bad of ['pas du json', '{}', JSON.stringify({ format: 'autre', careers: [] }), JSON.stringify({ format: EXPORT_FORMAT, version: 99, careers: [] })]) {
     const r = importCareers(bad, s);
     assert.ok(r.error, bad);
@@ -60,7 +60,7 @@ test('import : fichiers invalides refusés sans rien modifier', () => {
   const r = importCareers({ format: EXPORT_FORMAT, version: 1, careers: [{ id: '../x', record: {} }, { id: 'ok1', record: { version: 3, career: 'x' } }] }, s);
   assert.equal(r.invalid, 2);
   assert.equal(listCareers(s).length, 1);
-  assert.equal(JSON.stringify([...Array(10)].map(() => s.getItem(CAREER12_PREFIX + 'c1'))), before);
+  assert.equal(JSON.stringify([...Array(10)].map(() => s.getItem(CURRENT_PREFIX + 'c1'))), before);
   assert.match(exportFileName(new Date(2026, 11, 20, 9, 5)), /^couloir-gauche-carrieres-20261220-0905\.json$/);
 });
 

@@ -23,7 +23,9 @@ import {
 import { ACADEMIES, DIMENSIONS, academyById } from '../career/academies.js';
 import { closeDetection, confirmProfile, newCareer, signOffer } from '../career/career.js';
 import { deleteCareer, listCareers, loadCareer, newCareerId, saveCareer } from '../career/save.js';
-import { ensureSeason } from '../career/season.js';
+import { ensureSeason } from '../career/journey.js';
+import { CAT } from '../career/world.js';
+import { seasonLabel } from '../career/calendar.js';
 import { initSeasonUI, renderSeason } from './season-ui.js';
 import { STORIES } from '../stories/index.js';
 import { createRng } from '../core/rng.js';
@@ -72,7 +74,7 @@ function renderHome() {
   const lc = last ? careerColors(last) : KIT;
   $('#home').innerHTML = `<div class="g-shell">
     <header class="g-top"><div class="brand-mark" aria-hidden="true">◤</div>
-      <div class="g-title"><b>Couloir gauche</b><small>Carrière de footballeur · V1.2.1</small></div>
+      <div class="g-title"><b>Couloir gauche</b><small>Carrière de footballeur · V1.3</small></div>
       <div class="g-chipline"><span class="g-chip">${list.length} carrière${list.length > 1 ? 's' : ''}</span></div></header>
     <main class="g-main"><div class="g-board">
       ${last ? `<button class="tile hero span2 wide" data-open="${esc(last.id)}" style="--club1:${lc[0]};--club2:${lc[1]}">
@@ -84,9 +86,9 @@ function renderHome() {
           <span class="t-s">${esc(posLabel(last.position))} · ${esc(summaryLabel(last))}</span></button>`
         : `<button class="tile hero span2 wide" id="hNew0"><span class="art">${tileArt('stade', KIT)}</span><span class="t-go">Jouer ›</span>
           <span class="t-k">Nouvelle carrière</span><span class="t-h">Votre carrière commence à 16 ans</span>
-          <span class="t-s">Un poste, un profil, une journée de détection pour convaincre, puis huit semaines pour s’imposer.</span></button>`}
+          <span class="t-s">Un poste, un profil, une journée de détection pour convaincre, puis des saisons pour gravir les catégories.</span></button>`}
       <button class="tile lime" id="hNew"><span class="t-k">Carrière</span><span class="t-h">Créer un joueur</span><span class="t-s">Tous les postes, du gardien à l’avant-centre.</span></button>
-      <button class="tile violet" id="hStories"><span class="art">${tileArt('vestiaire', ['#0f6b5a', '#f1f1e8'], 3)}</span><span class="t-k">Histoires</span><span class="t-h">Parcours scénarisés</span><span class="t-s">Noé Varenne, huit semaines pour s’imposer.</span></button>
+      <button class="tile violet" id="hStories"><span class="art">${tileArt('vestiaire', ['#0f6b5a', '#f1f1e8'], 3)}</span><span class="t-k">Histoires</span><span class="t-h">Parcours scénarisés</span><span class="t-s">Noé Varenne, des U17 jusqu’au monde pro ?</span></button>
       <button class="tile cyan" id="hQuick"><span class="art">${tileArt('stade', ['#0b3b7a', '#3ec7ff'])}</span><span class="t-k">Match rapide</span><span class="t-h">Moteur de match</span><span class="t-s">Le latéral gauche de l’Étoile de Mirevent.</span></button>
       ${others.map((e) => { const c = careerColors(e); return `<div class="tile dark career-tile" style="--t1:${c[0]};--t2:#0b1226">
         <button class="ct-open" data-open="${esc(e.id)}"><span class="t-k">${esc(posLabel(e.position))}</span><span class="t-h">${esc(e.name)}</span><span class="t-s">${esc(summaryLabel(e))}${e.importedFrom ? ` · importée (${e.importedFrom === 'v1' ? 'V1' : 'V1.1'})` : ''}</span></button>
@@ -158,7 +160,11 @@ function summaryLabel(e) {
   if (e.stage === 'detection') return 'Journée de détection';
   if (e.stage === 'offers') return 'Propositions à étudier';
   const ac = e.academyId ? academyById(e.academyId) : null;
-  if (e.stage === 'season') return `${ac ? ac.short : ''} · ${e.week === 'fin' ? 'huit semaines terminées' : `semaine ${e.week}/8`}`;
+  if (e.stage === 'season') {
+    const club = e.club || (ac ? ac.short : '');
+    if (!e.year) return `${club} · ${e.week === 'fin' ? 'huit semaines terminées' : `semaine ${e.week}/8`}`;
+    return `${club} · ${CAT[e.cat]?.label || ''} · ${seasonLabel(e.year)} · ${e.over ? 'intersaison' : `semaine ${e.week}/${e.weeks}`}`;
+  }
   return ac ? `${ac.name} · signature` : 'Centre choisi';
 }
 
@@ -585,8 +591,8 @@ function renderAcademy() {
         <div><small>Philosophie</small><b>${esc(ac.philosophy)}</b></div>
         <div><small>Installations</small><b>${esc(ac.facilities)}</b></div>
       </div>
-      <div class="card soon-card"><span class="kicker">Saison 1 · Semaine 1</span><h3>Huit semaines pour s’imposer</h3>
-        <p>Entraînements, concurrence au poste, sélection du vendredi, matchs du week-end : votre place se gagne semaine après semaine.</p>
+      <div class="card soon-card"><span class="kicker">Saison 1 · Période d’intégration</span><h3>Huit semaines pour s’intégrer, une carrière à construire</h3>
+        <p>Entraînements, concurrence au poste, sélection du vendredi, matchs du week-end, coupe, trêves : votre place se gagne semaine après semaine. Les U17, les U19, la réserve, puis peut-être le groupe pro — rien n’est automatique, rien n’est fermé.</p>
         <button class="primary big" id="aStart">Commencer la première semaine</button></div>
       <div class="timeline">${career.log.map((l) => `<div>${esc(l.text)}</div>`).join('')}</div>
       <div class="btn-row"><button class="ghost" data-home>Accueil</button><button class="ghost danger" id="aReset">Effacer la carrière</button></div>

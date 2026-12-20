@@ -13,7 +13,7 @@ const app = join(here, '..');
 const game = join(app, '..');
 const out = join(app, 'www');
 
-const FILES = ['index.html', 'styles.css', 'ui12.css', 'ui121.css', 'manifest.webmanifest'];
+const FILES = ['index.html', 'styles.css', 'ui12.css', 'ui121.css', 'ui13.css', 'manifest.webmanifest'];
 const DIRS = ['src', 'icons'];
 
 rmSync(out, { recursive: true, force: true });

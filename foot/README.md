@@ -1,4 +1,4 @@
-# Couloir gauche — V1.2.1 : exercices en 2,5D, ergonomie mobile, nouvelle identité visuelle
+# Couloir gauche — V1.3 : saisons complètes, parcours de formation, monde vivant
 
 RPG de carrière footballistique **original**. Chaque joueur construit sa propre
 histoire, quel que soit son poste : création du personnage à 16 ans,
@@ -10,6 +10,17 @@ Le moteur de match 2D des V0 à V0.2 est conservé : il fait désormais vivre
 défensif, relayeur, milieu offensif, ailier, avant-centre), chacune avec ses
 propres situations, décisions, statistiques et critères d’évaluation.
 
+> **V1.3** : les huit semaines deviennent une **période d’intégration** dans de
+> vraies saisons (préparation, amicaux, championnat aller-retour, coupe, trêves,
+> bilans, intersaison). Parcours **U17 → U19 → réserve → pro** décidé par le
+> mérite et jamais par l’âge seul, décisions motivées du club, offres d’autres
+> clubs, **monde persistant** (joueurs qui vieillissent, progressent, changent de
+> catégorie et de club), avis du staff et des recruteurs, moments clés,
+> **historique permanent** (rubrique Carrière) et **avance rapide** sans pénalité
+> (arrêt automatique avant chaque décision importante). Sauvegardes V1.2 migrées,
+> originaux conservés. Voir `docs/BILAN-V1.3.md`. La V1.2.1 est archivée et
+> jouable sous `foot/v121/`.
+>
 > V1.2.1 : les exercices s'affichent au choix en **vue tactique 2D** ou en
 > **2,5D** (caméras haute, oblique et « joueur » : silhouettes orientées,
 > ballon avec ombre et hauteur, aperçu de chaque option avant validation).

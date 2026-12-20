@@ -82,8 +82,14 @@ export function careerSummary(career) {
     name: [p.firstName, p.lastName].filter(Boolean).join(' ') || 'Nouveau joueur',
     position: p.position || null,
     stage: career?.stage || 'creation',
-    academyId: career?.signed?.academyId || null,
+    academyId: career?.season?.academyId || career?.signed?.academyId || null,
+    club: career?.season?.club?.short || null,
     week: career?.season ? (career.season.phase === 'done' ? 'fin' : career.season.week) : null,
+    seasonNo: career?.season?.no || (career?.season ? 1 : null),
+    year: career?.season?.year || null,
+    cat: career?.season?.cat || null,
+    weeks: career?.season?.calendar?.length || null,
+    over: career?.season?.phase === 'over' || !!career?.pending,
     mode: career?.mode || 'libre',
   };
 }
@@ -148,31 +154,82 @@ export function importV11(storage = defaultStorage()) {
   return done;
 }
 
+// ------------------------------------------------------------------ V1.3
+//
+// Nouvel espace de sauvegarde : les carrières V1.2 (et, à travers elles,
+// V1.1 et V1) y sont importées une fois et converties au modèle V1.3
+// (saisons complètes, monde, historique ; voir career/journey.js). Les
+// originaux ne sont jamais modifiés : l'archive foot/v121/ continue de lire
+// l'espace V1.2. Une carrière qui avait terminé ses huit semaines reprend
+// avec la suite de la saison.
+export const INDEX13_KEY = 'couloir-gauche.v13.careers';
+export const CAREER13_PREFIX = 'couloir-gauche.v13.career.';
+export const V13_VERSION = 4;
+/** Espace courant (utilisé par l'export / import). */
+export const CURRENT_PREFIX = CAREER13_PREFIX;
+export const CURRENT_VERSION = V13_VERSION;
+
+function readIndex13(storage) {
+  const idx = readJson(storage, INDEX13_KEY);
+  if (!idx || idx.version !== V13_VERSION || !Array.isArray(idx.list)) return { version: V13_VERSION, list: [], imported: [] };
+  idx.imported ||= [];
+  return idx;
+}
+
+/** Importe (une fois chacune) les carrières de l'espace V1.2, converties ; retourne les ids importés. */
+export function importV12(storage = defaultStorage()) {
+  importV11(storage);
+  const old = readIndex(storage);
+  const idx = readIndex13(storage);
+  const done = [];
+  for (const e of old.list) {
+    if (idx.imported.includes(e.id)) continue;
+    idx.imported.push(e.id);
+    const d = readJson(storage, CAREER12_PREFIX + e.id);
+    if (!d || d.version !== V12_VERSION || !d.career || typeof d.career !== 'object') continue;
+    let career;
+    try { career = upgradeCareer(d.career); } catch { continue; }
+    if (!writeJson(storage, CAREER13_PREFIX + e.id, { version: V13_VERSION, savedAt: d.savedAt, career })) continue;
+    idx.list = idx.list.filter((x) => x.id !== e.id);
+    idx.list.push({ id: e.id, savedAt: d.savedAt, importedFrom: e.importedFrom || 'v12', ...careerSummary(career) });
+    done.push(e.id);
+  }
+  if (done.length || !readJson(storage, INDEX13_KEY)) writeJson(storage, INDEX13_KEY, idx);
+  else writeJson(storage, INDEX13_KEY, idx);
+  return done;
+}
+
 /** Liste des carrières (la plus récente d'abord). */
 export function listCareers(storage = defaultStorage()) {
-  importV11(storage);
-  return readIndex(storage).list.slice().sort((a, b) => String(b.savedAt).localeCompare(String(a.savedAt)));
+  importV12(storage);
+  return readIndex13(storage).list.slice().sort((a, b) => String(b.savedAt).localeCompare(String(a.savedAt)));
 }
 
 export function saveCareer(id, career, storage = defaultStorage()) {
   const savedAt = new Date().toISOString();
-  if (!writeJson(storage, CAREER12_PREFIX + id, { version: V12_VERSION, savedAt, career })) return false;
-  const idx = readIndex(storage);
+  if (!writeJson(storage, CAREER13_PREFIX + id, { version: V13_VERSION, savedAt, career })) return false;
+  const idx = readIndex13(storage);
   idx.list = idx.list.filter((e) => e.id !== id);
   idx.list.push({ id, savedAt, ...careerSummary(career) });
-  return writeJson(storage, INDEX12_KEY, idx);
+  return writeJson(storage, INDEX13_KEY, idx);
 }
 
 export function loadCareer(id, storage = defaultStorage()) {
-  importV11(storage);
-  const d = readJson(storage, CAREER12_PREFIX + id);
-  if (!d || d.version !== V12_VERSION || !d.career || typeof d.career !== 'object') return null;
+  importV12(storage);
+  const d = readJson(storage, CAREER13_PREFIX + id);
+  if (!d || d.version !== V13_VERSION || !d.career || typeof d.career !== 'object') return null;
   return { career: upgradeCareer(d.career), savedAt: d.savedAt };
 }
 
 export function deleteCareer(id, storage = defaultStorage()) {
-  try { storage.removeItem(CAREER12_PREFIX + id); } catch { /* rien */ }
-  const idx = readIndex(storage);
+  try { storage.removeItem(CAREER13_PREFIX + id); } catch { /* rien */ }
+  const idx = readIndex13(storage);
   idx.list = idx.list.filter((e) => e.id !== id);
-  writeJson(storage, INDEX12_KEY, idx);
+  idx.imported = [...new Set([...(idx.imported || []), id])];
+  writeJson(storage, INDEX13_KEY, idx);
+}
+
+/** Taille (octets) de la sauvegarde d'une carrière. */
+export function careerBytes(id, storage = defaultStorage()) {
+  try { return (storage.getItem(CAREER13_PREFIX + id) || '').length; } catch { return 0; }
 }

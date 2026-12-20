@@ -12,7 +12,7 @@ import { FAMILY_DRILLS, buildSessions } from '../src/career/training.js';
 import { DrillRun, TEMPLATES } from '../src/career/drills.js';
 import { findDrillSeed } from '../src/career/detection.js';
 import {
-  SEASON_WEEKS, closeWeek, computeSelection, confirmPlan, createSeason, recordWeekMatch, setProgram, simulateTraining,
+  SEASON_WEEKS, seasonLength, closeWeek, computeSelection, confirmPlan, createSeason, recordWeekMatch, setProgram, simulateTraining,
   simulateWeek, startWeek, summarizeLeagueMatch, weekMatchConfig, DAYS,
 } from '../src/career/season.js';
 import { loadCareer, listCareers, memoryStorage, saveCareer } from '../src/career/save.js';
@@ -84,7 +84,7 @@ test('Migration : une carrière V1.1 en cours de semaine est importée, converti
   const got = loadCareer('abc', storage);
   assert.ok(got, 'carrière importée lisible');
   const c = got.career;
-  assert.equal(c.model, 2);
+  assert.equal(c.model, 3);
   assert.equal(c.profile.age, age11, 'âge conservé');
   assert.ok(c.profile.skills && c.season.me.store, 'habilités et jauges créées');
   assert.equal(c.season.cur.step, 'training', 'reprise au même moment de la semaine');
@@ -97,9 +97,9 @@ test('Migration : une carrière V1.1 en cours de semaine est importée, converti
   assert.equal(listCareers(storage).length, 1);
   // La saison importée se poursuit jusqu'au bout.
   const s = c.season;
-  for (let g = 0; g < 12 && s.phase !== 'done'; g++) simulateWeek(s, c.profile);
-  assert.equal(s.phase, 'done');
+  for (let g = 0; g < 12 && s.history.length < SEASON_WEEKS; g++) simulateWeek(s, c.profile);
   assert.equal(s.history.length, SEASON_WEEKS);
+  assert.notEqual(s.phase, 'done', 'V1.3 : la saison continue après la période d’intégration');
 });
 
 // ---------------------------------------------------------------- tous les postes
@@ -176,7 +176,7 @@ test('Programme personnalisé enregistré : repris chaque semaine et par la sema
   assert.equal(season.cur.sessions[0].intensity, 'recup', 'récupération imposée quand le joueur est usé');
   assert.ok(season.cur.sessions.every((s) => s.intensity !== 'intense'), 'pas de séance intense sur un joueur fatigué');
   // Les habilités du programme progressent plus que les autres.
-  for (let g = 0; g < 14 && season.phase !== 'done'; g++) simulateWeek(season, c.profile);
+  for (let g = 0; g < 14 && season.history.length < SEASON_WEEKS; g++) simulateWeek(season, c.profile);
   const gain = (k) => season.me.store.skills[k] - season.me.startSkills[k] + season.me.store.sxp[k] / 100;
   const others = skillsFor('ST').filter((k) => !pick.includes(k));
   const avgOther = others.reduce((a, k) => a + gain(k), 0) / others.length;
@@ -228,21 +228,22 @@ test('Notation : pas de double pénalité dans une même séquence, gardien et d
 });
 
 // ---------------------------------------------------------------- huit semaines
-test('Carrière complète de huit semaines, sans dépasser la huitième', () => {
+test('V1.3 : les huit semaines deviennent une période d’intégration, la saison va jusqu’au bout sans déborder', () => {
   const c = careerFor('LW', 'sablecourt', 21);
   const season = createSeason(c);
+  const len = seasonLength(season);
+  assert.ok(len > SEASON_WEEKS);
   let guard = 0;
-  while (season.phase !== 'done' && guard++ < 20) simulateWeek(season, c.profile);
-  assert.equal(season.phase, 'done');
-  assert.equal(season.history.length, SEASON_WEEKS);
-  assert.equal(season.week, SEASON_WEEKS);
+  while (season.phase !== 'over' && guard++ < 60) simulateWeek(season, c.profile);
+  assert.equal(season.phase, 'over');
+  assert.equal(season.history.length, len);
   const total = season.history.reduce((a, h) => a + (h.xp || 0), 0);
   assert.ok(total > 0);
   closeWeek(season, c.profile);
   simulateWeek(season, c.profile);
-  assert.equal(season.history.length, SEASON_WEEKS, 'rien au-delà de huit semaines');
+  assert.equal(season.history.length, len, 'rien au-delà de la dernière semaine');
 });
 
 test('Nouvelle carrière : modèle V1.2', () => {
-  assert.equal(newCareer('libre').model, 2);
+  assert.equal(newCareer('libre').model, 3);
 });

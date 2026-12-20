@@ -8,8 +8,9 @@ import { familyOfPosition, individuality, overall, APTITUDES, strengthsWeaknesse
 import { skillsFromAttrs, traitsFromAttrs, engineAttrs, skillsFor } from './skills.js';
 import { createStore } from './progression.js';
 import { buildSessions } from './training.js';
+import { upgradeTo13 } from './journey.js';
 
-export const CAREER_MODEL = 2;
+export const CAREER_MODEL = 3;
 
 /** Profil V1/V1.1 → V1.2 (idempotent). */
 export function upgradeProfile(profile) {
@@ -81,9 +82,14 @@ export function upgradeSeason(season, profile) {
 export function upgradeCareer(career) {
   if (!career || typeof career !== 'object') return career;
   if (career.model >= CAREER_MODEL) return career;
-  const c = JSON.parse(JSON.stringify(career));
-  if (c.profile) c.profile = upgradeProfile(c.profile);
-  if (c.season && c.profile) c.season = upgradeSeason(c.season, c.profile);
-  c.model = CAREER_MODEL;
+  let c = JSON.parse(JSON.stringify(career));
+  if (!(c.model >= 2)) {
+    if (c.profile) c.profile = upgradeProfile(c.profile);
+    if (c.season && c.profile) c.season = upgradeSeason(c.season, c.profile);
+    c.model = 2;
+  }
+  // V1.3 : saisons complètes, monde, historique (voir career/journey.js).
+  if (c.season && c.profile) c = upgradeTo13(c);
+  else c.model = CAREER_MODEL;
   return c;
 }
