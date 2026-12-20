@@ -11,7 +11,7 @@ import { executeOption } from '../engine/ai/onball.js';
 import { FAMILY } from '../control/situations.js';
 import { roleLabel } from '../roles/roles.js';
 import { initCareerUI, showScreen } from './career-ui.js';
-import { bootPlatform, onBackground } from '../platform/platform.js';
+import { bootPlatform, onBackground, isNative } from '../platform/platform.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -751,4 +751,6 @@ await bootPlatform();
 onBackground(() => { if (S && !S.match.finished && !userPaused) { userPaused = true; setSpeedUI(0); } });
 initCareerUI({ startMatch: (cfg) => startMatch(cfg) });
 requestAnimationFrame(loop);
+// Repère de démarrage lu par la compilation automatique (journal du simulateur iOS).
+if (isNative()) console.info(`[couloir-gauche] pret : ${document.querySelectorAll('#home .tile').length} tuiles`);
 window.__startMatch = (o = {}) => { Object.assign(settings, o); startMatch(); };
