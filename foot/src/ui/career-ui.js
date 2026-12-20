@@ -4,6 +4,7 @@
 // transitions. Le match de détection réutilise l'écran de match existant.
 import { openDrill } from './drill-screen.js';
 import { avatarSvg, crestSvg, flagSvg, sceneSvg, tileArt, jerseySvg, kitPattern } from './art.js';
+import { BEARDS, FACES, resolveLook } from './look.js';
 import { POSITIONS, FAMILIES } from '../roles/roles.js';
 import { roleBriefing } from '../roles/briefing.js';
 import { MENTALITIES } from '../tactics/instructions.js';
@@ -69,13 +70,13 @@ function renderHome() {
   const lc = last ? careerColors(last) : KIT;
   $('#home').innerHTML = `<div class="g-shell">
     <header class="g-top"><div class="brand-mark" aria-hidden="true">◤</div>
-      <div class="g-title"><b>Couloir gauche</b><small>Carrière de footballeur · V1.2</small></div>
+      <div class="g-title"><b>Couloir gauche</b><small>Carrière de footballeur · V1.2.1</small></div>
       <div class="g-chipline"><span class="g-chip">${list.length} carrière${list.length > 1 ? 's' : ''}</span></div></header>
     <main class="g-main"><div class="g-board">
       ${last ? `<button class="tile hero span2 wide" data-open="${esc(last.id)}" style="--club1:${lc[0]};--club2:${lc[1]}">
           <span class="art">${tileArt(last.stage === 'season' ? 'centre' : 'stade', lc, last.academyId ? academyById(last.academyId).short : '')}</span>
           <span class="t-go">Continuer ›</span>
-          ${lp ? `<span class="home-av">${avatarSvg(lp, { kit: [lc[0], lc[1]], size: 120, id: 'hav' })}</span>` : ''}
+          ${lp ? `<span class="home-av">${avatarSvg(lp, { kit: [lc[0], lc[1]], size: 120, id: 'hav', clubId: last.academyId || null })}</span>` : ''}
           <span class="t-k">Reprendre${last.importedFrom ? ` · importée de la ${last.importedFrom === 'v1' ? 'V1' : 'V1.1'}` : ''}</span>
           <span class="t-h">${esc(last.name)}</span>
           <span class="t-s">${esc(posLabel(last.position))} · ${esc(summaryLabel(last))}</span></button>`
@@ -242,6 +243,8 @@ function stepHtml(id, d, fp) {
   if (id === 'apparence') return `
     <div class="fld"><span>Teint</span><div class="swatches">${LOOKS.skin.map((c, i) => `<button class="sw ${d.look.skin === i ? 'on' : ''}" data-skin="${i}" style="background:${c}" aria-label="Teint ${i + 1}"></button>`).join('')}</div></div>
     <div class="fld"><span>Coiffure</span><div class="chips">${LOOKS.hairStyle.map((h) => `<button class="chip ${d.look.hairStyle === h.id ? 'on' : ''}" data-hair="${h.id}">${esc(h.label)}</button>`).join('')}</div></div>
+    <div class="fld"><span>Visage</span><div class="chips">${FACES.map((f) => `<button class="chip ${resolveLook(d).face === f.id ? 'on' : ''}" data-face="${f.id}">${esc(f.label)}</button>`).join('')}</div></div>
+    <div class="fld"><span>Barbe</span><div class="chips">${BEARDS.map((b) => `<button class="chip ${resolveLook(d).beard === b.id ? 'on' : ''}" data-beard="${b.id}">${esc(b.label)}</button>`).join('')}</div></div>
     <div class="fld"><span>Couleur</span><div class="swatches">${LOOKS.hairColor.map((c, i) => `<button class="sw ${d.look.hairColor === i ? 'on' : ''}" data-hc="${i}" style="background:${c}" aria-label="Couleur ${i + 1}"></button>`).join('')}</div></div>
     <label class="fld"><span>Taille : <b id="hVal">${d.height} cm</b></span><input type="range" id="fHeight" min="${HEIGHT_RANGE.min}" max="${HEIGHT_RANGE.max}" value="${d.height}">
       <small class="hint">Grand : jeu de tête, puissance, envergure du gardien. Petit : appuis, accélération, dribble.</small></label>
@@ -324,6 +327,8 @@ function bindStep(id) {
     $$('[data-skin]', root).forEach((b) => b.addEventListener('click', () => setDraft((d) => ({ ...d, look: { ...d.look, skin: +b.dataset.skin } }))));
     $$('[data-hair]', root).forEach((b) => b.addEventListener('click', () => setDraft((d) => ({ ...d, look: { ...d.look, hairStyle: b.dataset.hair } }))));
     $$('[data-hc]', root).forEach((b) => b.addEventListener('click', () => setDraft((d) => ({ ...d, look: { ...d.look, hairColor: +b.dataset.hc } }))));
+    $$('[data-face]', root).forEach((b) => b.addEventListener('click', () => setDraft((d) => ({ ...d, look: { ...d.look, face: b.dataset.face } }))));
+    $$('[data-beard]', root).forEach((b) => b.addEventListener('click', () => setDraft((d) => ({ ...d, look: { ...d.look, beard: b.dataset.beard } }))));
     const h = $('#fHeight');
     h.addEventListener('input', () => { $('#hVal').textContent = `${h.value} cm`; setDraft({ height: +h.value }, false); refreshHeader(); });
     $$('[data-foot]', root).forEach((b) => b.addEventListener('click', () => setDraft({ foot: b.dataset.foot })));
@@ -540,7 +545,7 @@ function renderAcademy() {
   $('#academy').innerHTML = `
     <div class="scene-head">${sceneSvg('centre', { colors: kit, label: ac.name })}<div class="scene-title"><span class="kicker">${s.status === 'offre' ? 'Convention signée' : 'Stage d’essai'}</span><h2>Bienvenue au ${esc(ac.name)}</h2></div></div>
     <div class="wrap">
-      <div class="card welcome">${avatarSvg({ ...p }, { kit, size: 84, id: 'aav' })}
+      <div class="card welcome">${avatarSvg({ ...p }, { kit, size: 84, id: 'aav', clubId: ac.id })}
         <div><b>${esc(p.firstName)} ${esc(p.lastName)}</b><small>${esc(POSITIONS[p.position].label)} · n° ${p.number}</small>
         <blockquote>« ${esc(ac.recruiter.quote)} »<cite>${esc(ac.recruiter.name)}</cite></blockquote></div></div>
       <div class="card facts-card">
@@ -578,16 +583,36 @@ export function initCareerUI(h) {
     startMatch: (o) => hooks.startMatch(o),
     goHome: () => { persist(); renderHome(); showScreen('home'); },
   });
-  // V1.2 : invitation à tourner le téléphone (refusable) ; verrouillage paysage si le navigateur le permet.
+  // V1.2 : invitation à tourner le téléphone (refusable).
   try { if (sessionStorage.getItem('cg-rot-ok')) document.body.classList.add('rot-ok'); } catch { /* rien */ }
   $('#rotateOk')?.addEventListener('click', () => {
     document.body.classList.add('rot-ok');
     try { sessionStorage.setItem('cg-rot-ok', '1'); } catch { /* rien */ }
   });
-  const tryLock = () => { try { screen.orientation?.lock?.('landscape')?.catch?.(() => {}); } catch { /* non pris en charge */ } };
-  document.addEventListener('pointerdown', tryLock, { once: true });
+  // V1.2.1 : plus de verrouillage d'orientation (incompatible avec certains appareils) ;
+  // l'invitation à tourner le téléphone reste refusable.
   renderHome();
   showScreen('home');
+  installHint();
   // Accès pour les tests de fumée.
   window.__career = { get state() { return career; }, get id() { return careerId; }, route, renderHome, storage: () => storage, ACADEMIES };
+}
+
+/**
+ * V1.2.1 : sur iPhone/iPad dans Safari (hors mode « écran d'accueil »), une
+ * bannière discrète explique l'installation. Une seule fois, refusable.
+ */
+function installHint() {
+  try {
+    const ua = navigator.userAgent || '';
+    const ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+    if (!ios || standalone || localStorage.getItem('cg.installHint')) return;
+    const el = document.createElement('div');
+    el.className = 'install-hint';
+    el.setAttribute('role', 'note');
+    el.innerHTML = '<span>Plein écran : <b>Partager</b> → <b>Sur l’écran d’accueil</b></span><button type="button" aria-label="Fermer">×</button>';
+    el.querySelector('button').addEventListener('click', () => { el.remove(); try { localStorage.setItem('cg.installHint', '1'); } catch { /* rien */ } });
+    document.body.appendChild(el);
+  } catch { /* rien */ }
 }

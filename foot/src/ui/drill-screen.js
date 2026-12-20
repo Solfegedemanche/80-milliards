@@ -12,8 +12,17 @@
 // « Revoir » (images enregistrées, simulation intacte), explication de la note
 // et chronologie des conséquences. Les temps morts sont accélérés (affichage
 // seulement : la simulation avance au même pas fixe).
+//
+// V1.2.1 : vue 2,5D (silhouettes, orientation, hauteur du ballon) avec trois
+// caméras (haute, oblique, derrière le joueur) et la vue 2D tactique, au
+// choix à tout moment. Les deux vues lisent le même état : la simulation est
+// strictement identique quel que soit l'affichage. Mise en page compacte :
+// en-tête dans le panneau, commandes sous le terrain, « Valider » toujours
+// visible.
 import { DT } from '../core/constants.js';
 import { PitchRenderer } from './renderer.js';
+import { PitchView3D, CAMERAS } from './view3d.js';
+import { resolveLook } from './look.js';
 import { DrillRun, TEMPLATES } from '../career/drills.js';
 import { listOptions } from '../engine/ai/onball.js';
 
@@ -57,48 +66,146 @@ export function openDrill(o) {
   const actorIds = new Set((probe.pending?.actors || []).map((q) => (typeof q === 'object' ? q.id : q)));
   const run = new DrillRun({ templateId: o.templateId, profile: o.profile, seed: o.seed, variant });
   const root = $('#drill');
+  const camReco = recommendedCamera(o.templateId);
   root.innerHTML = `
-    <header class="drill-top"><button class="icon-btn" id="dQuit" aria-label="Quitter">‹</button>
-      <div class="dt-t"><span class="kicker">${esc(o.kicker || '')}</span><b>${esc(tpl.title)}</b></div>
-      <span class="drill-dir" id="dDir"></span></header>
     <div class="drill-pitch" id="dPitch"><canvas id="drillCanvas" aria-label="Terrain"></canvas>
-      <div class="drill-badge" id="dBadge"></div>
-      <div class="drill-legend"><span><i class="lg-me"></i>Vous</span><span><i class="lg-mate"></i>Partenaires</span><span><i class="lg-opp"></i>Adversaires</span><span><i class="lg-ball"></i>Ballon</span><span><i class="lg-lane"></i>Lignes de passe</span></div>
-      <div class="drill-tools"><button class="chipbtn" id="dReplay" disabled>⟲ Revoir</button><button class="chipbtn" id="dSkip">⏩ Accélérer</button></div></div>
-    <div class="drill-panel" id="dPanel"><p class="brief">${esc(tpl.brief)}</p><p class="fine">Le jeu ralentit avant votre décision.</p></div>`;
+      <div class="drill-hud"><span class="drill-badge" id="dBadge"></span><span class="drill-dir" id="dDir"></span></div>
+      <div class="drill-note" id="dNote" hidden></div>
+      <div class="drill-bar2">
+        <div class="vsw" role="group" aria-label="Vue du terrain">${['2d', 'haute', 'oblique', 'joueur'].map((v) => `<button data-view="${v}" class="${v === camReco ? 'reco' : ''}" title="${v === '2d' ? 'Vue tactique 2D' : esc(CAMERAS[v].title)}${v === camReco ? ' (recommandée)' : ''}">${v === '2d' ? '2D' : esc(CAMERAS[v].label)}</button>`).join('')}</div>
+        <span class="drill-tools"><button class="chipbtn" id="dReplay" disabled>⟲ Revoir</button><button class="chipbtn" id="dSkip" aria-label="Accélérer">⏩</button></span>
+      </div></div>
+    <aside class="drill-panel" id="dPanel">
+      <header class="drill-top"><button class="icon-btn" id="dQuit" aria-label="Quitter">‹</button>
+        <div class="dt-t"><span class="kicker">${esc(o.kicker || '')}</span><b>${esc(tpl.title)}</b></div></header>
+      <div class="drill-legend" aria-label="Légende"><span><i class="lg-me"></i>Vous</span><span><i class="lg-mate"></i>Partenaires</span><span><i class="lg-opp"></i>Adversaires</span><span><i class="lg-ball"></i>Ballon</span></div>
+      <div class="drill-body" id="dBody"><p class="brief">${esc(tpl.brief)}</p><p class="fine">Le jeu ralentit avant votre décision.</p></div>
+    </aside>`;
   // L'écran doit être visible avant de dimensionner le canevas.
   $$('.screen').forEach((sc) => sc.classList.toggle('active', sc.id === 'drill'));
   document.body.dataset.screen = 'drill';
-  const renderer = new PitchRenderer($('#drillCanvas'), { viewTeam: 0, highlightId: run.human.id });
+  const canvas = $('#drillCanvas');
+  const r2 = new PitchRenderer(canvas, { viewTeam: 0, highlightId: run.human.id });
   // Orientation fixée pour tout l'exercice : celle du cadre à l'ouverture.
   const box = $('#dPitch').getBoundingClientRect();
-  renderer.lockPortrait = box.height > box.width * 1.05;
-  renderer.teamMarks = true;
-  renderer.overlay = { showLines: o.kind === 'tactic', arrows: [], rings: [], zones: [], paths: [], tags: [], lanes: [], markers: [] };
+  r2.lockPortrait = box.height > box.width * 1.05;
+  r2.teamMarks = true;
+  const overlay = { showLines: o.kind === 'tactic', arrows: [], rings: [], zones: [], paths: [], tags: [], lanes: [], markers: [], ghosts: [] };
+  r2.overlay = overlay;
   // Cadrage : zone des acteurs, plus le point de décision connu par la sonde.
   const dir = run.match.teams[0].dir;
   const U = (x) => (dir > 0 ? x : 105 - x), V = (y) => (dir > 0 ? y : 68 - y);
   const pts = run.match.teams.flatMap((t) => t.players.filter((q) => !q.sentOff).map((q) => ({ u: U(q.pos.x), v: V(q.pos.y) })));
-  // Positions au moment de la décision (sonde) : la zone utile inclut la suite de l'action.
   probe.match.teams.forEach((t) => t.players.forEach((q) => { if (!q.sentOff) pts.push({ u: U(q.pos.x), v: V(q.pos.y) }); }));
   pts.push({ u: U(probe.match.ball.x), v: V(probe.match.ball.y) });
   const us = pts.map((q) => q.u), vs = pts.map((q) => q.v);
   let u0 = Math.min(...us) - 6, u1 = Math.max(...us) + 6, v0 = Math.min(...vs) - 6, v1 = Math.max(...vs) + 6;
   if (u1 - u0 < 30) { const c = (u0 + u1) / 2; u0 = c - 15; u1 = c + 15; }
   if (v1 - v0 < 30) { const c = (v0 + v1) / 2; v0 = c - 15; v1 = c + 15; }
-  renderer.setWindow(u0, u1, v0, v1);
+  r2.setWindow(u0, u1, v0, v1);
+  // Vue 2,5D : même canevas, même surcouche, cadrage sur les acteurs de la situation.
+  let r3 = null;
+  try {
+    r3 = new PitchView3D(canvas, { viewTeam: 0, highlightId: run.human.id, humanLook: resolveLook(o.profile) });
+    r3.overlay = overlay;
+    r3.setWindow(u0, u1, v0, v1);
+    r3.setFocus(focusOf(run, probe, U, V, o.templateId));
+    r3.setCamera(camReco);
+  } catch (e) { r3 = null; }
+  const pref = viewPref();
   const players = run.match.teams.flatMap((t) => t.players);
-  D = { o, run, renderer, players, actorIds, acc: 0, last: performance.now(), tDec, frames: [], replay: null, skip: false, shown: false, resultShown: false, clockAtDec: null, preview: null };
+  D = { o, run, r2, r3, renderer: r2, mode: '2d', camReco, players, actorIds, acc: 0, last: performance.now(), tDec, frames: [], replay: null, skip: false, shown: false, resultShown: false, clockAtDec: null, preview: null, perf: { n: 0, ms: 0, ema: 0, max: 0, view: {} } };
+  setView(r3 && pref !== '2d' ? camReco : '2d', false);
   record();
   $('#dQuit').addEventListener('click', () => { const q = o.onQuit; stopDrill(); q && q(); });
   $('#dReplay').addEventListener('click', toggleReplay);
   $('#dSkip').addEventListener('click', () => { if (D) D.skip = true; });
+  $$('#drill [data-view]').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view, true)));
   window.addEventListener('resize', onResize);
   window.addEventListener('keydown', onKey);
   // Le cadre du terrain peut changer (barre d'adresse, rotation) : le canevas suit, sans déformation.
   if (typeof ResizeObserver !== 'undefined') { D.ro = new ResizeObserver(() => onResize()); D.ro.observe($('#dPitch')); }
   D.raf = requestAnimationFrame(loop);
   window.__drill = D;
+}
+
+/** Caméra conseillée : derrière le joueur pour les gestes face au but, oblique pour les duels et les centres, haute pour la lecture collective. */
+const CAM_FOR = {
+  finishing: 'joueur', longShot: 'joueur', gk1v1: 'joueur', gkShot: 'joueur',
+  stCross: 'oblique', volleyCross: 'oblique', lateRun: 'oblique', farPost: 'oblique', gkCross: 'oblique', fbCross: 'oblique',
+  duel: 'oblique', takeOn: 'oblique', holdUp: 'oblique', receiveTurn: 'oblique', stepOut: 'oblique', gkSweep: 'oblique',
+};
+export function recommendedCamera(templateId) { return CAM_FOR[templateId] || 'haute'; }
+
+/** Préférence d'affichage (appareil) : '3d' par défaut, '2d' si choisi ou si la 3D est trop lente. */
+function viewPref() {
+  try { return localStorage.getItem('cg.drillView') || (sessionStorage.getItem('cg.drillSlow') ? '2d' : '3d'); } catch { return '3d'; }
+}
+
+/** Points à cadrer pour la vue 2,5D : acteurs, joueur, ballon, au départ et au moment du choix. */
+function focusOf(run, probe, U, V, templateId) {
+  const sit = probe.pending;
+  const ids = new Set([run.human.id, ...(sit?.actors || []).map((q) => (typeof q === 'object' ? q.id : q))]);
+  const pb = probe.match.ball;
+  if (pb.owner) ids.add(pb.owner.id);
+  // Les deux adversaires les plus proches du ballon au moment du choix.
+  const opp = probe.match.teams.find((t) => t !== probe.human.team).players.filter((q) => !q.sentOff)
+    .sort((a, b) => Math.hypot(a.pos.x - pb.x, a.pos.y - pb.y) - Math.hypot(b.pos.x - pb.x, b.pos.y - pb.y)).slice(0, 2);
+  opp.forEach((q) => ids.add(q.id));
+  const pts = [];
+  for (const m of [run.match, probe.match]) for (const t of m.teams) for (const q of t.players) if (ids.has(q.id) && !q.sentOff) pts.push({ u: U(q.pos.x), v: V(q.pos.y) });
+  pts.push({ u: U(pb.x), v: V(pb.y) }, { u: U(run.match.ball.x), v: V(run.match.ball.y) });
+  if (sit?.focus?.pos) pts.push({ u: U(sit.focus.pos.x), v: V(sit.focus.pos.y) });
+  for (const op of sit?.options || []) for (const a of op.preview?.arrows || []) pts.push({ u: U(a.to.x), v: V(a.to.y) });
+  // But proche de l'action : dans le champ.
+  const bu = U(pb.x);
+  if (bu > 75) pts.push({ u: 105, v: 30.3 }, { u: 105, v: 37.7 });
+  if (bu < 30) pts.push({ u: 0, v: 30.3 }, { u: 0, v: 37.7 });
+  const h = probe.human;
+  const judge = TEMPLATES[templateId]?.judge;
+  const hu = U(h.pos.x), hv = V(h.pos.y);
+  // Attaquant : on regarde le but adverse ; défenseur et gardien : le ballon.
+  let toward = judge === 'att' || judge === 'move' || judge === 'poss' ? { u: 105, v: 34 } : { u: U(pb.x), v: V(pb.y) };
+  // Joueur sur le ballon : on regarde vers le but adverse (ou vers le jeu pour le gardien).
+  if (Math.hypot(toward.u - hu, toward.v - hv) < 3) toward = h.isGK ? { u: 52, v: 34 } : { u: 105, v: 34 };
+  // Caméra derrière le joueur : seulement l'action proche (≤ 24 m du joueur au moment du choix).
+  const near = pts.filter((q) => Math.hypot(q.u - hu, q.v - hv) <= 24);
+  return { pts, near, human: { u: hu, v: hv }, toward, gk: !!h.isGK };
+}
+
+/** Bascule 2D / 2,5D (caméra), sans toucher à la simulation. */
+function setView(v, user) {
+  if (!D) return;
+  if (v !== '2d' && !D.r3) v = '2d';
+  D.mode = v;
+  if (v === '2d') { D.renderer = D.r2; D.r2.resize(); }
+  else { D.renderer = D.r3; D.r3.setCamera(v); D.r3.resize(); }
+  $$('#drill [data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === v));
+  $('#drill').dataset.view = v;
+  if (user) {
+    try { localStorage.setItem('cg.drillView', v === '2d' ? '2d' : '3d'); } catch { /* stockage indisponible */ }
+    $('#dNote').hidden = true;
+  }
+  D.perf.ema = 0; D.perf.since = 0;
+}
+
+/** Repli automatique en 2D si l'affichage 2,5D est trop lent sur l'appareil. */
+function watchPerf(ms) {
+  const P = D.perf;
+  P.n++; P.ms += ms; P.max = Math.max(P.max, ms);
+  const vk = D.mode === '2d' ? '2d' : '3d';
+  const pv = P.view[vk] || (P.view[vk] = { n: 0, ms: 0 });
+  pv.n++; pv.ms += ms;
+  P.ema = P.ema ? P.ema * 0.95 + ms * 0.05 : ms;
+  P.since = (P.since || 0) + 1;
+  if (D.mode !== '2d' && P.since > 60 && P.ema > 24) {
+    try { sessionStorage.setItem('cg.drillSlow', '1'); } catch { /* */ }
+    setView('2d', false);
+    const n = $('#dNote');
+    n.textContent = 'Vue 2D activée : l’affichage 3D est trop lent sur cet appareil. Vous pouvez y revenir avec les boutons de vue.';
+    n.hidden = false;
+    setTimeout(() => { if (n.isConnected) n.hidden = true; }, 6000);
+  }
 }
 
 function onResize() { if (D) D.renderer.resize(); }
@@ -202,7 +309,16 @@ function loop(now) {
   $('#dReplay').disabled = D.frames.length < 6 || run.state === 'build' || run.state === 'after';
   $('#dSkip').style.visibility = !D.replay && (run.state === 'build' || run.state === 'after') ? 'visible' : 'hidden';
   overlays(view, alpha);
-  D.renderer.draw(view, alpha);
+  const t0 = performance.now();
+  try { D.renderer.draw(view, alpha); }
+  catch (e) {
+    // Rendu 2,5D en échec sur cet appareil : retour immédiat à la vue 2D.
+    if (D.mode === '2d') throw e;
+    D.r3 = null; setView('2d', false);
+    const n = $('#dNote'); n.textContent = 'Vue 3D indisponible sur cet appareil : vue 2D activée.'; n.hidden = false;
+    return;
+  }
+  watchPerf(performance.now() - t0);
 }
 
 /** Surcouches : ballon, trajectoire, joueurs nommés, zones des options. */
@@ -211,14 +327,14 @@ function overlays(view, alpha) {
   const b = view.ball;
   const bx = b.prev.x + (b.x - b.prev.x) * alpha, by = b.prev.y + (b.y - b.prev.y) * alpha;
   const pulse = 1.4 + 0.4 * Math.sin(performance.now() / 180);
-  ov.rings = [{ at: { x: bx, y: by }, color: '#ffe27a', radius: pulse }];
+  ov.rings = [{ at: { x: bx, y: by }, color: '#ffe27a', radius: pulse, ball: true }];
   // Trajectoire : traînée récente du ballon + trajectoire prévue s'il est en l'air.
   const paths = [];
   const endI = D.replay ? Math.floor(D.replay.pos) : D.frames.length - 1;
   const trail = [];
-  for (let i = Math.max(0, endI - 30); i <= endI; i += 2) trail.push({ x: D.frames[i].ball[0], y: D.frames[i].ball[1] });
+  for (let i = Math.max(0, endI - 30); i <= endI; i += 2) trail.push({ x: D.frames[i].ball[0], y: D.frames[i].ball[1], z: D.frames[i].ball[2] });
   if (trail.length > 2) paths.push({ pts: trail, color: 'rgba(255,226,122,0.5)', width: 2, dash: true });
-  if (!D.replay && m.ball.flight && m.traj?.length) paths.push({ pts: m.traj.filter((_, i) => i % 2 === 0).map((q) => ({ x: q.x, y: q.y })), color: 'rgba(255,255,255,0.75)', width: 2 });
+  if (!D.replay && m.ball.flight && m.traj?.length) paths.push({ pts: m.traj.filter((_, i) => i % 2 === 0).map((q) => ({ x: q.x, y: q.y, z: q.z })), color: 'rgba(255,255,255,0.75)', width: 2 });
   ov.paths = paths;
   // Joueurs nommés : uniquement les acteurs de la situation et le porteur (pas de surcharge).
   const tags = [];
@@ -265,7 +381,7 @@ function showOptions() {
   for (const a of sit.actors || []) D.actorIds.add(typeof a === 'object' ? a.id : a);
   const tactic = D.o.kind === 'tactic';
   D.lanes = computeLanes();
-  $('#dPanel').innerHTML = `<div class="d-sit"><span class="kicker">${esc(sit.title)}</span><p>${esc(sit.text || '')}</p></div>
+  $('#dBody').innerHTML = `<div class="d-sit"><span class="kicker">${esc(sit.title)}</span><p>${esc(sit.text || '')}</p></div>
     <div class="options opt12">${sit.options.map((op, i) => `<button class="opt" data-id="${op.id}" style="--oc:${COLORS[i % COLORS.length]}"><span class="n">${LETTERS[i]}</span>
       <span><b>${esc(op.label)}</b></span></button>`).join('')}</div>
     <div class="opt-detail" id="dDetail"><p class="fine">Touchez une option pour la voir sur le terrain, puis validez.</p></div>
@@ -282,11 +398,25 @@ function showOptions() {
   D.optArrows = arrows; D.optZones = zones;
   D.renderer.overlay.arrows = arrows;
   D.renderer.overlay.zones = zones;
-  $$('#dPanel .opt').forEach((btn) => {
+  $$('#dBody .opt').forEach((btn) => {
     btn.addEventListener('mouseenter', () => { if (!D.preview) highlight(btn.dataset.id); });
     btn.addEventListener('mouseleave', () => { if (!D.preview) highlight(null); });
     btn.addEventListener('click', () => (D.preview === btn.dataset.id ? choose(btn.dataset.id) : previewOption(btn.dataset.id)));
   });
+}
+
+/**
+ * Fantôme de l'aperçu (V1.2.1) : ce que l'option ferait faire, rejoué en
+ * boucle — votre course (silhouette translucide) ou le ballon (passe, frappe,
+ * centre en cloche). Purement visuel : rien n'est simulé.
+ */
+function ghostsFor(op, color) {
+  const m = D.run.match, me = D.run.human;
+  const own = m.ball.owner === me;
+  const t = String(op.opt?.type || op.opt?.kind || '');
+  const carry = !own || /dribble|takeon|carry|run|hold/.test(t);
+  const lob = /cross|chip|long|lob|switch/.test(t) || /centre|cloche|piqu|transversal|renvers/i.test(op.label || '');
+  return (op.preview?.arrows || []).slice(0, 1).map((a) => ({ from: a.from, to: a.to, kind: carry ? 'run' : 'ball', withBall: own && carry, lob, color }));
 }
 
 /** Met une option en avant sur le terrain (les autres s'estompent). */
@@ -303,7 +433,8 @@ function previewOption(id) {
   if (!op) return;
   D.preview = id;
   highlight(id);
-  $$('#dPanel .opt').forEach((b) => b.classList.toggle('sel', b.dataset.id === id));
+  D.renderer.overlay.ghosts = ghostsFor(op, COLORS[i % COLORS.length]);
+  $$('#dBody .opt').forEach((b) => b.classList.toggle('sel', b.dataset.id === id));
   const risk = op.risk != null ? Math.round(op.risk * 100) : null;
   $('#dDetail').innerHTML = `<div class="od" style="--oc:${COLORS[i % COLORS.length]}"><span class="n">${LETTERS[i]}</span><div><b>${esc(op.label)}</b><small>${esc(op.desc || '')}</small>
     ${risk != null ? `<span class="risk"><i style="width:${Math.max(4, Math.min(100, risk))}%"></i></span><small>Risque estimé ${risk} %</small>` : ''}</div></div>
@@ -328,8 +459,9 @@ function choose(id) {
   D.clockAtDec = D.run.match.clock();
   D.decFrame = D.frames.length - 1;
   D.lanes = [];
+  D.renderer.overlay.ghosts = [];
   D.run.choose(op.id);
-  $('#dPanel').innerHTML = `<div class="d-sit"><span class="kicker">Votre choix</span><p><span class="n-pill" style="--oc:${col}">${LETTERS[i]}</span> <b>${esc(op.label)}</b></p><p class="fine">Exécution au ralenti, puis accélération jusqu’au verdict.</p></div>`;
+  $('#dBody').innerHTML = `<div class="d-sit"><span class="kicker">Votre choix</span><p><span class="n-pill" style="--oc:${col}">${LETTERS[i]}</span> <b>${esc(op.label)}</b></p><p class="fine">Exécution au ralenti, puis accélération jusqu’au verdict.</p></div>`;
 }
 
 // ------------------------------------------------------------ résultat
@@ -377,7 +509,7 @@ async function showResult() {
   const d = D, run = d.run;
   const res = run.result;
   const evs = consequences(run, d.clockAtDec ?? run.match.clock(), d.frames);
-  $('#dPanel').innerHTML = `<div class="result"><div class="res-score">…</div><div><span class="kicker">Ce qui s’est passé</span><p>${esc(res.text)}</p></div></div>`;
+  $('#dBody').innerHTML = `<div class="result"><div class="res-score">…</div><div><span class="kicker">Ce qui s’est passé</span><p>${esc(res.text)}</p></div></div>`;
   await nextFrame();
   const ev = await d.o.evaluate(run, d.choiceId ?? run.choice?.id);
   if (D !== d) return;
@@ -396,7 +528,7 @@ async function showResult() {
   ov.arrows = arrows;
   ov.markers = evs.filter((x) => x.at).slice(0, 5).map((x, k) => ({ at: x.at, label: String(k + 1), color: x.good === true ? '#6ee7a0' : x.good === false ? '#ff7a6b' : '#ffe27a' }));
   d.afterZones = [];
-  $('#dPanel').innerHTML = `<div class="result"><div class="res-score ${score >= 0.6 ? 'ok' : score < 0.4 ? 'ko' : ''}">${Math.round(score * 100)}</div>
+  $('#dBody').innerHTML = `<div class="result"><div class="res-score ${score >= 0.6 ? 'ok' : score < 0.4 ? 'ko' : ''}">${Math.round(score * 100)}</div>
       <div><span class="kicker">${d.o.kind === 'tactic' ? 'Lecture du jeu' : 'Résultat'} · ${band(d.o.kind === 'tactic' ? (res.score ?? 0.4) : score)}</span><p>${esc(res.text)}</p></div></div>
     ${evs.length ? `<span class="lbl-s">Conséquences de votre choix${d.choiceLabel ? ` (« ${esc(d.choiceLabel)} »)` : ''}</span><ol class="conseq">${evs.map((x, k) => `<li class="${x.good === true ? 'ok' : x.good === false ? 'ko' : ''}">${x.at && k < 5 ? `<span class="mk">${k + 1}</span>` : ''}<em>${x.t}</em>${esc(x.txt)}</li>`).join('')}</ol>` : ''}
     <details class="why"><summary>Comment cette note est calculée</summary><p>${esc(SCALE[judge] || '')}</p>

@@ -1,0 +1,171 @@
+/* ==========================================================================
+   Couloir gauche — V1.2.1 : ergonomie mobile et écran d'exercice compact.
+   Chargé après styles.css et ui12.css ; ne remplace que ce qui change.
+   Principes : surface réellement disponible (barres du navigateur, zones de
+   sécurité), aucune commande essentielle hors écran, pas de débordement
+   horizontal involontaire, textes et boutons confortables au doigt.
+   ========================================================================== */
+
+:root { --sa-l: env(safe-area-inset-left, 0px); --sa-r: env(safe-area-inset-right, 0px); --sa-t: env(safe-area-inset-top, 0px); --sa-b: env(safe-area-inset-bottom, 0px); }
+html, body { overflow-x: hidden; }
+
+/* ------------------------------------------------------------ exercice */
+#drill.active {
+  display: grid; height: 100dvh; box-sizing: border-box;
+  grid-template-columns: minmax(0, 1fr) clamp(240px, 33vw, 400px);
+  grid-template-rows: minmax(0, 1fr);
+  padding: 0 var(--sa-r) 0 var(--sa-l);
+  background: #070d1c;
+}
+#drill .drill-pitch { --barH: 40px; grid-column: 1; grid-row: 1; position: relative; min-height: 0; background: #0b1628; overflow: hidden; }
+#drill .drill-pitch canvas { position: absolute; inset: 0 0 var(--barH) 0; width: 100%; height: calc(100% - var(--barH)); }
+#drill .drill-hud { position: absolute; top: calc(6px + var(--sa-t)); left: 8px; display: flex; gap: 6px; align-items: center; pointer-events: none; z-index: 2; }
+#drill .drill-hud .drill-badge { position: static; font-size: 10.5px; padding: 3px 7px; }
+#drill .drill-hud .drill-dir { font-size: 10px; padding: 3px 7px; }
+#drill .drill-hud .drill-dir:empty { display: none; }
+#drill .drill-note { position: absolute; top: 38px; left: 50%; transform: translateX(-50%); max-width: 86%; z-index: 3; font-size: 12px; padding: 6px 10px; border-radius: 8px; background: rgba(5, 9, 18, 0.9); border: 1px solid rgba(255, 210, 63, 0.5); color: #ffe7a0; }
+#drill .drill-bar2 {
+  position: absolute; left: 0; right: 0; bottom: 0; height: var(--barH); z-index: 2;
+  display: flex; align-items: center; gap: 8px; padding: 0 8px; box-sizing: border-box;
+  background: rgba(5, 9, 18, 0.94); border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+#drill .vsw { display: flex; gap: 2px; padding: 2px; border-radius: 9px; background: rgba(255, 255, 255, 0.06); min-width: 0; }
+#drill .vsw button { position: relative; min-height: 30px; min-width: 44px; padding: 0 9px; border: 0; border-radius: 7px; background: transparent; color: #c9d3e3; font: 800 12px/1 Inter, system-ui, sans-serif; letter-spacing: 0.02em; cursor: pointer; }
+#drill .vsw button.on { background: var(--g-lime, #c6ff3d); color: #0a0e16; }
+#drill .vsw button.reco::after { content: ""; position: absolute; top: 4px; right: 4px; width: 5px; height: 5px; border-radius: 50%; background: #7cf0c5; }
+#drill .vsw button.on.reco::after { background: #0a0e16; }
+#drill .drill-bar2 .drill-tools { position: static; margin-left: auto; display: flex; gap: 6px; }
+#drill .drill-bar2 .chipbtn { min-height: 30px; padding: 0 10px; background: rgba(255, 255, 255, 0.06); }
+
+/* Panneau : en-tête fixe, contenu défilant, actions toujours visibles. */
+#drill .drill-panel { grid-column: 2; grid-row: 1; display: flex; flex-direction: column; min-height: 0; max-height: none; padding: 0 0 var(--sa-b); overflow: hidden; border-left: 1px solid var(--g-line, rgba(255,255,255,0.08)); border-top: 0; background: rgba(7, 13, 28, 0.98); }
+#drill .drill-panel .drill-top { flex: none; grid-column: auto; display: flex; align-items: center; gap: 8px; padding: calc(6px + var(--sa-t)) 10px 4px 6px; background: transparent; border: 0; }
+#drill .drill-panel .drill-top .icon-btn { width: 36px; height: 36px; flex: none; }
+#drill .drill-panel .drill-top .kicker { font-size: 9.5px; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#drill .drill-panel .drill-top b { font-size: 15px; line-height: 1.15; }
+#drill .drill-panel .drill-legend { position: static; flex: none; display: flex; flex-wrap: wrap; gap: 2px 10px; padding: 0 10px 6px; margin: 0; max-width: none; background: transparent; font-size: 10.5px; color: #aab6c8; white-space: normal; min-height: 0; }
+#drill .drill-panel .drill-legend i { width: 10px; height: 10px; }
+#drill .drill-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 10px 0; -webkit-overflow-scrolling: touch; }
+#drill .drill-body .d-sit p { margin: 4px 0 6px; font-size: 13.5px; line-height: 1.35; }
+#drill .drill-body .opt12 { grid-template-columns: 1fr; gap: 6px; }
+#drill .drill-body .opt12 .opt { min-height: 44px; padding: 6px 8px; gap: 8px; }
+#drill .drill-body .opt12 .opt .n { width: 26px; height: 26px; }
+#drill .drill-body .opt12 .opt b { font-size: 13.5px; line-height: 1.2; }
+/* display: contents : le bouton « Valider » colle au bas du panneau défilant (et non de ce bloc). */
+#drill .drill-body .opt-detail { display: contents; }
+#drill .drill-body .opt-detail > .od, #drill .drill-body .opt-detail > .fine { margin-top: 8px; }
+/* Valider / Continuer : collés en bas du panneau, jamais masqués. */
+#drill .drill-body #dGo, #drill .drill-body .btn-row { position: sticky; bottom: 0; z-index: 2; }
+#drill .drill-body #dGo { width: 100%; margin: 8px 0 0; min-height: 46px; box-shadow: 0 -10px 14px rgba(7, 13, 28, 0.95); }
+#drill .drill-body .btn-row { display: flex; gap: 8px; padding: 8px 0 10px; margin: 6px 0 0; background: rgba(7, 13, 28, 0.98); box-shadow: 0 -8px 12px rgba(7, 13, 28, 0.95); }
+#drill .drill-body .btn-row { flex-direction: row; flex-wrap: nowrap; }
+#drill .drill-body .btn-row > * { flex: 1; min-height: 44px; width: auto; padding: 6px 8px; }
+#drill .drill-body .btn-row .ghost { flex: 0.8; font-size: 13px; }
+#drill .drill-body > .fine:last-child, #drill .drill-body > .btn-row:last-child { margin-bottom: 0; }
+#drill .drill-body .result { gap: 10px; }
+#drill .drill-body .res-score { width: 54px; height: 54px; font-size: 22px; }
+
+@media (max-height: 380px) {
+  #drill .drill-pitch { --barH: 36px; }
+  #drill .vsw button { min-height: 28px; min-width: 40px; padding: 0 7px; font-size: 11.5px; }
+  #drill .drill-bar2 .chipbtn { min-height: 28px; }
+  #drill .drill-panel .drill-legend { display: none; }
+  #drill .drill-body .d-sit p { font-size: 12.5px; }
+  #drill .drill-body .od small { font-size: 11px; }
+  #drill .drill-body > .fine { display: none; }
+}
+@media (max-width: 700px) and (orientation: landscape) {
+  #drill.active { grid-template-columns: minmax(0, 1fr) 236px; }
+  #drill .vsw button { min-width: 38px; padding: 0 6px; }
+}
+@media (orientation: portrait) {
+  #drill.active { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 54dvh) minmax(0, 1fr); padding: 0; }
+  #drill .drill-panel { grid-column: 1; grid-row: 2; border-left: 0; border-top: 1px solid var(--g-line, rgba(255,255,255,0.08)); }
+  #drill .drill-pitch .drill-hud { top: calc(6px + var(--sa-t)); }
+}
+
+/* ------------------------------------------------------------ navigation */
+.g-nav button em { font-style: inherit; }
+.g-nav button .ns { display: none; }
+
+/* ------------------------------------------------------------ téléphone en paysage
+   Surface réelle mesurée dans Safari (barres comprises) : ~667–750 × 300–340 px.
+   La navigation passe en rail latéral, l'en-tête se compacte, les plateaux
+   s'organisent en grille qui tient dans la largeur (plus de tuile tronquée). */
+@media (orientation: landscape) and (max-height: 560px) {
+  .g-shell.season12 { grid-template-columns: calc(70px + var(--sa-l)) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); padding-left: 0; }
+  .season12 .g-top { grid-column: 2; grid-row: 1; min-height: 0; gap: 8px; padding: calc(4px + var(--sa-t)) 10px 4px 8px; }
+  .season12 .g-top .g-icon { width: 32px; height: 32px; font-size: 16px; }
+  .season12 .g-top .g-crest svg { width: 26px; height: 26px; }
+  .season12 .g-top .g-title b { font-size: 13.5px; }
+  .season12 .g-top .g-title small { font-size: 11px; }
+  .season12 .g-chip { font-size: 10.5px; padding: 3px 8px; }
+  .season12 .g-chip b { font-size: 13px; }
+  .season12 .g-main { grid-column: 2; grid-row: 2; }
+  .season12 .g-nav { grid-column: 1; grid-row: 1 / 3; flex-direction: column; justify-content: center; gap: 4px; overflow: hidden;
+    padding: calc(6px + var(--sa-t)) 6px calc(6px + var(--sa-b)) calc(6px + var(--sa-l)); border-top: 0; border-right: 1px solid var(--g-line); }
+  .season12 .g-nav button { flex: 0 0 auto; min-width: 0; min-height: 50px; padding: 6px 2px; font-size: 10px; flex-direction: column; letter-spacing: 0; }
+  .season12 .g-nav button > span { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+  .season12 .g-nav button i { font-size: 17px; }
+  .season12 .g-nav button .nl { display: none; }
+  .season12 .g-nav button .ns { display: block; }
+  .season12 .g-nav button.on { transform: none; border-radius: 10px; }
+  .season12 .g-nav button.on > * { transform: none; }
+  .season12 .g-nav button .dot { top: 4px; right: 8px; }
+
+  /* Accueil : grille qui tient dans la largeur, défilement vertical léger. */
+  .season12 .g-board { grid-auto-flow: row dense; grid-template-rows: none; grid-template-columns: repeat(auto-fill, minmax(min(100%, 184px), 1fr));
+    grid-auto-columns: auto; grid-auto-rows: minmax(112px, auto); height: auto; min-height: 100%; overflow: visible; padding: 8px 10px 12px; gap: 8px; scroll-snap-type: none; }
+  .season12 .g-board .span2 { grid-row: span 2; }
+  .season12 .tile { padding: 10px 12px; }
+  .season12 .tile .t-k { font-size: 10px; letter-spacing: 0.12em; }
+  .season12 .tile .t-h { font-size: clamp(16px, 2.6vw, 22px); }
+  .season12 .tile.hero .t-h { font-size: clamp(19px, 3vw, 26px); }
+  .season12 .tile .t-s { font-size: 12px; }
+  .season12 .tile .t-big { font-size: clamp(28px, 4.2vw, 40px); }
+  .season12 .tile .t-go { top: 8px; right: 8px; font-size: 11px; padding: 4px 8px; }
+
+  /* Volets : colonne latérale plus étroite, contenus empilés. */
+  .season12 .g-pane { grid-template-columns: minmax(200px, 34%) minmax(0, 1fr); gap: 8px; padding: 8px 10px; }
+  .season12 .g-card { padding: 10px 12px; }
+  /* Modes d'entraînement : liste compacte (plus de titre tronqué). */
+  .season12 .mode-tiles { grid-template-columns: 1fr; gap: 6px; }
+  .season12 .mode-tiles .tile { min-height: 0; padding: 8px 10px; display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: baseline; }
+  .season12 .mode-tiles .tile::before { display: none; }
+  .season12 .mode-tiles .tile .t-h { font-size: 15px; }
+  .season12 .mode-tiles .tile .t-s { grid-column: 1 / -1; -webkit-line-clamp: 1; font-size: 11.5px; }
+  /* Séances : une ligne par séance, commandes visibles. */
+  .season12 .sess12 { grid-template-columns: 1fr; gap: 6px; }
+  .season12 .sess12 .tile { min-height: 0; }
+  .season12 .sess12 .tile .t-h { font-size: 16px; }
+}
+@media (orientation: landscape) and (max-height: 560px) and (min-width: 860px) {
+  .season12 .g-board { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+/* V1.2.1 : invitation à l'installation (iOS Safari uniquement) */
+.install-hint { position: fixed; z-index: 900; right: calc(10px + env(safe-area-inset-right, 0px)); top: calc(8px + env(safe-area-inset-top, 0px));
+  display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 14px; border-radius: 999px; background: rgba(12, 20, 34, 0.94);
+  border: 1px solid rgba(200, 245, 60, 0.45); color: #e8eef6; font-size: 12px; box-shadow: 0 6px 20px rgba(0,0,0,0.4); max-width: min(360px, calc(100vw - 24px)); }
+body:not([data-screen="home"]) .install-hint { display: none; }
+.install-hint b { color: #d6f75a; font-weight: 700; }
+.install-hint button { border: 0; background: rgba(255,255,255,0.1); color: #fff; width: 32px; height: 32px; flex: none; border-radius: 50%; font-size: 18px; line-height: 1; cursor: pointer; }
+
+/* V1.2.1 : feuille de décision du match en paysage court (iPhone avec barres
+   Safari) : options côte à côte, toutes visibles sans défilement ; le terrain
+   reste visible au-dessus. Le moteur et les choix sont inchangés. */
+@media (orientation: landscape) and (max-height: 500px) {
+  #match .sheet { width: min(980px, calc(100% - 12px - var(--sa-l, 0px) - var(--sa-r, 0px))); padding: 7px 9px 6px; max-height: calc(100dvh - 54px); bottom: calc(4px + env(safe-area-inset-bottom, 0px)); }
+  #match .sheet h3 { font-size: 14px; margin: 0; }
+  #match .sheet p { font-size: 11.5px; line-height: 1.3; }
+  #match .sheet-kicker { font-size: 9.5px; }
+  #match .sheet .replay { min-height: 32px; padding: 0 10px; font-size: 12px; }
+  #match .sheet .options { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px; margin-top: 6px; }
+  #match .sheet .opt { grid-template-columns: 22px 1fr; grid-template-rows: auto auto; align-items: start; min-height: 44px; padding: 6px 7px; gap: 2px 6px; }
+  #match .sheet .opt .n { width: 22px; height: 22px; font-size: 12px; grid-row: 1 / span 2; }
+  #match .sheet .opt b { font-size: 12.5px; line-height: 1.2; }
+  #match .sheet .opt small { font-size: 10.5px; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  #match .sheet .opt .tags { grid-column: 2; flex-direction: row; flex-wrap: wrap; justify-content: flex-start; gap: 3px; }
+  #match .sheet .tag { font-size: 9.5px; padding: 1px 5px; }
+  #match .sheet-foot { display: none; }
+}

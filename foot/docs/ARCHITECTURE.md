@@ -583,3 +583,55 @@ de tuiles `.g-board` défilant horizontalement en paysage (repli en grille en
 portrait), volets `.g-pane`. `#rotate` invite à tourner le téléphone (ignorable).
 `art.js` : maillot (`jerseySvg`, motif par club), illustrations de tuiles
 (`tileArt`).
+
+## 14. V1.2.1 — exercices en 2,5D, ergonomie mobile, identité visuelle
+
+### Rendu des exercices (`ui/view3d.js`, `ui/drill-screen.js`)
+
+- `PitchView3D` a la même interface que `PitchRenderer` (`draw(match, alpha)`,
+  `overlay`, `setWindow`, `resize`, `portrait`) et partage le même canevas et
+  la même surcouche (flèches, zones, trajectoires, étiquettes). Il ajoute
+  `setFocus` (points d'intérêt de la situation) et `setCamera`.
+- Lecture seule : positions, orientations (`facing`), vitesses, ballon
+  (`x, y, z`), trajectoire prévue (`match.traj`) et événements du moteur.
+  Aucune physique propre, aucun appel qui modifie le match. Test :
+  `tests/v121.test.js` rejoue six exercices avec et sans dessin (2D et les
+  trois caméras) et compare l'état du moteur à chaque pas.
+- Projection perspective sur Canvas 2D (pas de WebGL) : repère 3D X = sens
+  de l'attaque, Y = gauche, Z = haut ; découpage au plan proche ; tri par
+  profondeur des buts, joueurs et ballon ; silhouettes « billboard »
+  orientées (foulée, sens du corps) ; anneaux au sol (vous, partenaires,
+  adversaires) ; ombre et repère de hauteur du ballon ; point de chute des
+  ballons aériens ; indicateur de ballon hors cadre.
+- Caméras (`CAMERAS`) : `haute` (tactique), `oblique` (duels,
+  déplacements), `joueur` (derrière le joueur, suit sa translation sans
+  rotation). Cadrage automatique par recherche de distance sur les points
+  utiles de la situation (acteurs, ballon, flèches des options, poteaux).
+  Caméra recommandée par exercice : `recommendedCamera(templateId)`.
+- Aperçu des options : « fantômes » (coureur ou ballon translucide qui
+  parcourt la flèche) en plus des flèches et zones existantes.
+- Bascule : `setView` (2D, haute, oblique, joueur), préférence
+  `localStorage['cg.drillView']`. Repli automatique en 2D si le dessin dépasse
+  24 ms en moyenne glissante après 60 images (`sessionStorage['cg.drillSlow']`)
+  ou en cas d'erreur de dessin.
+
+### Apparence (`ui/look.js`, `ui/portrait.js`, `ui/scenes.js`)
+
+- `resolveLook(profile)` : une seule description (teint, coupe, couleur,
+  forme du visage, barbe, `ageStage`) pour le portrait et la silhouette sur le
+  terrain. Les champs absents des anciennes sauvegardes sont déduits du nom,
+  sans écrire dans la sauvegarde. `ageStage` (0 à 3) prépare le
+  vieillissement (mâchoire, rides, cheveux grisonnants).
+- `portraitSvg` : portrait vectoriel semi-réaliste au maillot du club (motif
+  par club). `avatarSvg` (art.js) délègue à ce module.
+- `scenes.js` : stade de nuit, centre d'entraînement, vestiaire.
+
+### Mobile (`ui121.css`, `manifest.webmanifest`, `icons/`)
+
+- Surface réelle : `100dvh`, zones sûres (`env(safe-area-inset-*)`), aucun
+  débordement horizontal. Exercices en grille terrain + panneau ; « Valider »
+  et « Continuer » toujours visibles. Paysage court : barre de navigation
+  latérale, tuiles en grille sans défilement horizontal.
+- PWA : manifeste `display: standalone`, sans verrouillage d'orientation ni
+  service worker (pas de cache hors ligne : une mise à jour du site est vue
+  immédiatement). Invitation discrète à l'installation sur iOS Safari.

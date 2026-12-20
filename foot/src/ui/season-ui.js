@@ -45,8 +45,8 @@ const AC = () => academyById(S().academyId);
 function save() { api.persist(); }
 
 const NAV = [
-  ['accueil', 'Accueil', '⌂'], ['joueur', 'Mon joueur', '◉'], ['entrainement', 'Entraînement', '◆'],
-  ['club', 'Mon club', '▣'], ['competitions', 'Compétitions', '☰'],
+  ['accueil', 'Accueil', '⌂', 'Accueil'], ['joueur', 'Mon joueur', '◉', 'Joueur'], ['entrainement', 'Entraînement', '◆', 'Entraîn.'],
+  ['club', 'Mon club', '▣', 'Club'], ['competitions', 'Compétitions', '☰', 'Compét.'],
 ];
 
 /** Étape de la semaine, formulée pour la tuile « Continuer ». */
@@ -114,7 +114,7 @@ function shell(body, sub = null) {
       <div class="g-chipline"><span class="g-chip">Niveau <b>${me.ovr}</b>${d ? ` <em class="${d > 0 ? 'up' : 'down'}">${d > 0 ? '+' : ''}${d}</em>` : ''}</span>
         <span class="g-chip hide-xs">Forme <b>${formTxt(me.form)}</b></span></div></header>
     <main class="g-main" id="sView"><div class="g-view g-in">${body}</div></main>
-    <nav class="g-nav" role="tablist">${NAV.map(([id, l, ic]) => `<button role="tab" aria-selected="${navOn(id)}" data-nav="${id}" class="${navOn(id) ? 'on' : ''}"><span><i>${ic}</i> ${l}</span>${id === 'entrainement' && pending ? '<span class="dot"></span>' : ''}</button>`).join('')}</nav>
+    <nav class="g-nav" role="tablist">${NAV.map(([id, l, ic, sh]) => `<button role="tab" aria-selected="${navOn(id)}" aria-label="${l}" data-nav="${id}" class="${navOn(id) ? 'on' : ''}"><span><i>${ic}</i> <em class="nl">${l}</em><em class="ns">${sh}</em></span>${id === 'entrainement' && pending ? '<span class="dot"></span>' : ''}</button>`).join('')}</nav>
   </div>`;
 }
 
@@ -238,7 +238,7 @@ function playerCard(p, me, ac) {
   return `<div class="pcard" style="--club1:${ac.colors[0]};--club2:${ac.colors[1]}">
     <div class="pc-ovr">${me.ovr}<small>Niveau</small></div><div class="pc-pos">${esc(POSITIONS[p.position].abbr)}</div>
     <div class="pc-jersey">${jerseySvg(ac.colors, p.number, { pattern: kitPattern(ac.id), size: 76, id: 'pjs' })}</div>
-    <div class="pc-art">${avatarSvg(p, { kit: ac.colors, size: 170, id: 'pav' })}</div>
+    <div class="pc-art">${avatarSvg(p, { kit: ac.colors, size: 170, id: 'pav', clubId: ac.id })}</div>
     <div class="pc-name">${esc(p.firstName)} ${esc(p.lastName)}</div>
     <div class="pc-sub">${esc(POSITIONS[p.position].label)} · ${p.age} ans · n° ${p.number}</div></div>`;
 }

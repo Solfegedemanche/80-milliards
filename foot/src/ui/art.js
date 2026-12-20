@@ -1,39 +1,18 @@
 // Direction artistique V1 : illustrations vectorielles légères (SVG en ligne).
 // Aucune image externe : tout est dessiné ici, en aplats et dégradés, pour
 // rester net sur smartphone et léger à charger.
-import { LOOKS, NATIONALITIES } from '../career/player.js';
+import { NATIONALITIES } from '../career/player.js';
+import { portraitSvg } from './portrait.js';
+import { centreScene, lockerScene, stadiumScene } from './scenes.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-/** Portrait du joueur : visage, coupe, maillot numéroté. */
-export function avatarSvg(profile, { kit = ['#1d2b45', '#7cf0c5'], size = 96, id = 'av' } = {}) {
-  const look = profile.look || { skin: 2, hairStyle: 'court', hairColor: 0 };
-  const skin = LOOKS.skin[look.skin] ?? LOOKS.skin[2];
-  const hair = LOOKS.hairColor[look.hairColor] ?? LOOKS.hairColor[0];
-  const num = profile.number ?? '';
-  // Largeur d'épaules légèrement liée à la taille.
-  const sh = 40 + Math.max(-4, Math.min(4, ((profile.height || 176) - 176) / 4));
-  const hairPath = {
-    ras: `<path d="M38 50 Q40 26 60 25 Q80 26 82 50 Q78 38 60 36 Q42 38 38 50Z" fill="${hair}" opacity="0.55"/>`,
-    court: `<path d="M36 52 Q34 22 60 21 Q86 22 84 52 Q80 34 60 33 Q40 34 36 52Z" fill="${hair}"/>`,
-    boucles: `<g fill="${hair}">${[[40, 36], [48, 28], [58, 24], [68, 25], [77, 30], [82, 40], [37, 46], [52, 31], [64, 30], [74, 37]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="8"/>`).join('')}</g>`,
-    tresses: `<path d="M36 54 Q33 22 60 21 Q87 22 84 54 Q80 34 60 33 Q40 34 36 54Z" fill="${hair}"/><g stroke="${skin}" stroke-opacity="0.35" stroke-width="1.6">${[46, 53, 60, 67, 74].map((x) => `<path d="M${x} 24 Q${x} 30 ${x + (x - 60) * 0.2} 36"/>`).join('')}</g>`,
-    long: `<path d="M33 70 Q28 20 60 19 Q92 20 87 70 L82 70 Q84 38 60 33 Q36 38 38 70Z" fill="${hair}"/>`,
-    crete: `<path d="M52 36 Q52 14 60 12 Q68 14 68 36 Q60 32 52 36Z" fill="${hair}"/><path d="M38 50 Q40 30 52 28 L52 36 Q42 40 38 50Z M82 50 Q80 30 68 28 L68 36 Q78 40 82 50Z" fill="${hair}" opacity="0.35"/>`,
-  }[look.hairStyle] || '';
-  return `<svg class="avatar" viewBox="0 0 120 140" width="${size}" height="${Math.round(size * 1.17)}" role="img" aria-label="Portrait">
-    <defs><linearGradient id="${id}-k" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${kit[0]}"/><stop offset="1" stop-color="${shade(kit[0], -0.25)}"/></linearGradient></defs>
-    <path d="M${60 - sh} 140 Q${60 - sh} 100 ${60 - sh * 0.55} 94 L52 88 L68 88 L${60 + sh * 0.55} 94 Q${60 + sh} 100 ${60 + sh} 140Z" fill="url(#${id}-k)"/>
-    <path d="M52 88 L60 100 L68 88" fill="none" stroke="${kit[1]}" stroke-width="3" stroke-linejoin="round"/>
-    <text x="60" y="128" text-anchor="middle" font-size="20" font-weight="800" fill="${kit[1]}" font-family="system-ui,sans-serif">${esc(num)}</text>
-    <rect x="53" y="72" width="14" height="18" rx="5" fill="${shade(skin, -0.12)}"/>
-    <ellipse cx="37" cy="55" rx="4" ry="6" fill="${shade(skin, -0.08)}"/><ellipse cx="83" cy="55" rx="4" ry="6" fill="${shade(skin, -0.08)}"/>
-    <ellipse cx="60" cy="52" rx="23" ry="27" fill="${skin}"/>
-    <ellipse cx="51" cy="55" rx="2.4" ry="2.8" fill="#1a1410"/><ellipse cx="69" cy="55" rx="2.4" ry="2.8" fill="#1a1410"/>
-    <path d="M46 48 Q51 45 55 47 M65 47 Q69 45 74 48" stroke="${shade(hair, 0.1)}" stroke-width="2.2" fill="none" stroke-linecap="round"/>
-    <path d="M55 66 Q60 69 65 66" stroke="${shade(skin, -0.35)}" stroke-width="2" fill="none" stroke-linecap="round"/>
-    ${hairPath}
-  </svg>`;
+/**
+ * Portrait du joueur (V1.2.1 : direction semi-réaliste, voir portrait.js).
+ * Le motif du maillot suit le club quand `clubId` est fourni.
+ */
+export function avatarSvg(profile, { kit = ['#1d2b45', '#7cf0c5'], size = 96, id = 'av', clubId = null } = {}) {
+  return portraitSvg(profile, { kit, size, id, pattern: clubId ? kitPattern(clubId) : 'plain' });
 }
 
 /** Drapeau simplifié (trois bandes). */
@@ -131,7 +110,10 @@ export function sceneSvg(kind, { colors = ['#16233f', '#7cf0c5'], label: label0 
       <path d="M20 128 L380 128 L400 190 L0 190Z" fill="none" stroke="#f4fbf5" stroke-opacity="0.6" stroke-width="2"/>
       <text x="200" y="58" text-anchor="middle" font-size="9" font-weight="800" fill="${c2}" font-family="system-ui" letter-spacing="2">${esc(label.toUpperCase())}</text>`,
   };
-  return `<svg class="scene-art" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${scenes[kind] || scenes.stade}</svg>`;
+  // V1.2.1 : stade, centre et vestiaire redessinés (scenes.js).
+  const v121 = { stade: stadiumScene, centre: centreScene, vestiaire: lockerScene }[kind];
+  const body = v121 ? v121(colors, label, W, H) : (scenes[kind] || stadiumScene(colors, label, W, H));
+  return `<svg class="scene-art" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${body}</svg>`;
 }
 
 /** Éclaircit (k > 0) ou assombrit (k < 0) une couleur #rrggbb. */
