@@ -17,7 +17,7 @@ sur votre iPhone. Rien n'est publié sur l'App Store : les versions envoyées so
 | 3. Secrets dans GitHub | gratuit | vous | 10 min |
 | 4. Vérification du compte (bouton GitHub) | gratuit | vous | 3 min |
 | 5. Fiche de l'app dans App Store Connect | gratuit | vous | 5 min |
-| 6. Compilation TestFlight (bouton GitHub) | gratuit | vous | 2 min + 20 min d'attente |
+| 6. Compilation TestFlight (bouton GitHub) | gratuit | vous | 2 min + 30 min d’attente |
 | 7. Installation via TestFlight | gratuit | vous | 5 min |
 
 > Tant que l'étape 1 n'est pas faite, on peut déjà compiler et tester l'application **sans compte
@@ -107,7 +107,7 @@ Rien d'autre à créer : pas de certificat ni de profil à fabriquer, Apple les 
 
 Les trois modes :
 - **verification** : compile sans signature et lance le jeu dans un iPhone virtuel. Ne demande aucun
-  compte Apple. (≈ 15 min)
+  compte Apple. (≈ 10 min)
 - **compte** : vérifie vos secrets et enregistre l'identifiant de l'application chez Apple. (≈ 2 min)
 - **testflight** : compile, signe et envoie une version sur TestFlight. (≈ 15 min, puis 10 à 30 min de
   traitement chez Apple)

@@ -9,14 +9,13 @@ l'enveloppe native et les scripts qui copient le jeu dans l'application.
 - iOS 16 minimum
 - Tout est embarqué dans l'application : **jouable hors connexion**, aucune ressource distante
 
-> **Important — état des tests.** Cette application n'a **pas** été lancée sur un vrai iPhone ni
-> dans le simulateur iOS : le projet a été préparé sur une machine Linux, sans Mac ni Xcode.
-> Le code Swift n'a donc pas été compilé ici. Ce qui a été vérifié l'a été dans Chromium, en
-> émulant les écrans d'iPhone (tailles, zones de sécurité, agent WKWebView) et le pont natif
-> Capacitor (voir « Ce qui a été testé » plus bas). La première compilation dans Xcode et le premier
-> lancement sur l'iPhone restent à faire de votre côté.
-
----
+> **Sans Mac ?** Tout se fait depuis l'iPhone : la compilation tourne sur un Mac distant
+> (GitHub Actions) et l'installation passe par TestFlight. Suivez **`GUIDE-IPHONE.md`**.
+>
+> **État des tests.** L'application a été **compilée** (Xcode 26.6, SDK iOS 26) et **lancée dans le
+> simulateur iOS** (iPhone 17 Pro, iOS 26.5) par GitHub Actions, sans signature. Elle n'a **pas encore
+> été installée sur un vrai iPhone** : cela demande un compte Apple Developer (voir le guide).
+> Détail au § 8.
 
 ## 1. Prérequis
 
@@ -24,7 +23,7 @@ l'enveloppe native et les scripts qui copient le jeu dans l'application.
 |---|---|---|
 | Mac | Apple Silicon ou Intel récent | Xcode ne fonctionne que sur macOS |
 | macOS | celui exigé par votre version d'Xcode | |
-| **Xcode** | **16 minimum** (Swift 6) ; la dernière version est conseillée | App Store du Mac, gratuit. Si votre iPhone a une version d'iOS plus récente que votre Xcode, Xcode peut refuser d'y installer l'application : mettez Xcode à jour. |
+| **Xcode** | **26** (vérifié avec 26.6) ; Apple exige le SDK iOS 26 pour TestFlight | App Store du Mac, gratuit. Si votre iPhone a une version d'iOS plus récente que votre Xcode, Xcode peut refuser d'y installer l'application : mettez Xcode à jour. |
 | **Node.js** | **24 ou plus** | exigé par Capacitor 9 (`node -v` pour vérifier) — https://nodejs.org |
 | iPhone | iOS 16 ou plus | câble USB (ou Wi-Fi après un premier appairage) |
 | Identifiant Apple | gratuit | suffit pour installer sur **votre** iPhone (voir §3) |
@@ -150,14 +149,42 @@ Testé (sur Linux, sans matériel Apple) :
   0 débordement horizontal, 0 texte de tuile tronqué, 0 chevauchement, 0 libellé de navigation en double ;
   passage en arrière-plan simulé pendant une décision de match : pause, temps de décision figé.
 
-**Non testé** : compilation Xcode, lancement dans le simulateur iOS, installation et jeu sur un vrai
-iPhone, plugins natifs réels (Preferences, Filesystem, Share, App), feuille de partage, sélecteur de
-fichiers d'iOS, comportement réel d'iOS en arrière-plan, rendu exact de WebKit (l'émulation utilise Chromium).
-Merci de signaler tout écart constaté lors du premier essai sur l'iPhone.
+Compilé et lancé pour de vrai (GitHub Actions, Mac distant macOS 26.7, Xcode 26.6) — exécution n° 3
+du workflow `iOS – Couloir Gauche`, 20 décembre 2026, 7 min 40 :
+- Capacitor 9.2.0 + Node 24 + Xcode 26.6 / SDK iOS 26 : `npm ci`, `cap sync ios`, résolution Swift
+  Package Manager, compilation Swift (dont `App.swift` modifié) **sans erreur ni avertissement du projet** ;
+- application simulateur (Debug) et **archive iPhone Release arm64 non signée** : version 1.2.1,
+  build automatique, iOS 16.0 minimum, jeu embarqué (77 fichiers), `PrivacyInfo.xcprivacy` présent ;
+- **lancement dans le simulateur iOS** (iPhone 17 Pro, iOS 26.5, WebKit d'iOS) : accueil affiché en
+  paysage, mode application détecté, aucune erreur JavaScript, **plugin natif Preferences réel** :
+  données écrites dans le stockage d'iOS, puis **retrouvées après effacement complet du stockage
+  WebKit** et relance (protection des sauvegardes vérifiée).
+
+**Pas encore testé** : signature, envoi TestFlight et installation sur un vrai iPhone (demandent le
+compte Apple Developer) ; toucher, gestes et jeu complet sur l'appareil ; plugins Filesystem / Share
+(feuille de partage), sélecteur de fichiers, arrière-plan réel d'iOS. L'audit de mise en page
+ci-dessus reste une émulation Chromium.
 
 Captures de l'audit (émulation Chromium, pas de vrais iPhone) : `foot/docs/captures-ios/`.
 
-## 9. Pour lancer l'audit vous-même
+## 9. Compilation automatique (GitHub Actions)
+
+Fichier `.github/workflows/ios.yml` (racine du dépôt), scripts dans `scripts/ci/` :
+- `versions.sh` — version = `foot/package.json` ; build = numéro d'exécution du workflow (ou plus grand
+  build déjà envoyé + 1, ou valeur imposée au lancement) ;
+- `build-unsigned.sh` — simulateur (Debug) + archive iPhone (Release) sans signature ;
+- `simulator-smoke.sh` — deux lancements dans le simulateur, repère de démarrage lu dans les
+  préférences natives, captures d'écran (dans le journal et dans l'artefact « rapport ») ;
+- `asc-check.mjs` — vérifie la clé App Store Connect, enregistre l'identifiant, lit le dernier build ;
+- `testflight.sh` — signature « dans le nuage » (clé API Admin, aucun certificat à fabriquer) et envoi
+  vers TestFlight, test interne uniquement.
+
+Réglages facultatifs (GitHub › Settings › Secrets and variables › Actions › Variables) :
+`IOS_BUNDLE_ID` (autre identifiant), `IOS_RUNNER` (image macOS, défaut `macos-26`),
+`XCODE_VERSION` (ex. `26.6`). Secrets (environnement `apple`) : `ASC_KEY_ID`, `ASC_ISSUER_ID`,
+`ASC_PRIVATE_KEY`, `APPLE_TEAM_ID`.
+
+## 10. Pour lancer l'audit vous-même
 
 ```bash
 cd 80-milliards && python3 -m http.server 8765 &        # sert le dépôt
