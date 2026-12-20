@@ -81,8 +81,9 @@ Les secrets sont chiffrés par GitHub : personne ne peut les relire, pas même v
 compilations « compte » et « testflight » peuvent les utiliser. Ils ne sont **jamais** dans le code.
 
 1. Safari › **github.com/Solfegedemanche/80-milliards** (version ordinateur), connecté à votre compte.
-2. **Settings** (Paramètres du dépôt) › menu de gauche **Environments** › **New environment**.
-3. Nom : `apple` (exactement, en minuscules) › **Configure environment**.
+2. **Settings** (Paramètres du dépôt) › menu de gauche **Environments**.
+3. Touchez **apple** s'il est déjà dans la liste (il a été créé par un premier essai). Sinon :
+   **New environment** › nom `apple` (exactement, en minuscules) › **Configure environment**.
 4. Recommandé : **Deployment branches and tags** › **Selected branches and tags** › **Add** › `main`.
    (Seule la branche principale pourra utiliser vos clés Apple.)
 5. Dans **Environment secrets**, touchez **Add environment secret** quatre fois :
