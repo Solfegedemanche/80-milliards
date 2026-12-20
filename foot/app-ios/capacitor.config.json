@@ -1,0 +1,15 @@
+{
+  "appId": "fr.couloirgauche.jeu",
+  "appName": "Couloir Gauche",
+  "webDir": "www",
+  "backgroundColor": "#0b111b",
+  "loggingBehavior": "debug",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#0b111b",
+    "scrollEnabled": true,
+    "allowsLinkPreview": false,
+    "limitsNavigationsToAppBoundDomains": false,
+    "preferredContentMode": "mobile"
+  }
+}

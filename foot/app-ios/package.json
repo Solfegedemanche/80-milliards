@@ -1,0 +1,26 @@
+{
+  "name": "couloir-gauche-ios",
+  "version": "1.2.1",
+  "private": true,
+  "description": "Application iOS de Couloir Gauche (Capacitor). Le jeu lui-même est dans ../ (code commun avec la version web).",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build-web.mjs",
+    "sync": "node scripts/build-web.mjs && cap sync ios",
+    "open": "cap open ios",
+    "ios": "node scripts/build-web.mjs && cap sync ios && cap open ios",
+    "audit": "node scripts/audit-iphone.mjs"
+  },
+  "dependencies": {
+    "@capacitor/app": "9.0.2",
+    "@capacitor/core": "9.2.0",
+    "@capacitor/filesystem": "9.0.0",
+    "@capacitor/ios": "9.2.0",
+    "@capacitor/preferences": "9.0.2",
+    "@capacitor/share": "9.0.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "9.2.0"
+  },
+  "engines": { "node": ">=24.0.0" }
+}

@@ -11,6 +11,7 @@ import { executeOption } from '../engine/ai/onball.js';
 import { FAMILY } from '../control/situations.js';
 import { roleLabel } from '../roles/roles.js';
 import { initCareerUI, showScreen } from './career-ui.js';
+import { bootPlatform, onBackground } from '../platform/platform.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -743,6 +744,11 @@ function showReport() {
 // ------------------------------------------------------------------ démarrage
 initSetup();
 initControls();
+// V1.2.1 : application iOS — restaure les sauvegardes natives avant l'accueil
+// (sans effet dans le navigateur). En arrière-plan, le match se met en pause ;
+// le temps de décision ne s'écoule pas pendant l'absence.
+await bootPlatform();
+onBackground(() => { if (S && !S.match.finished && !userPaused) { userPaused = true; setSpeedUI(0); } });
 initCareerUI({ startMatch: (cfg) => startMatch(cfg) });
 requestAnimationFrame(loop);
 window.__startMatch = (o = {}) => { Object.assign(settings, o); startMatch(); };

@@ -20,6 +20,11 @@ propres situations, décisions, statistiques et critères d’évaluation.
 > semi-réalistes personnalisables et illustrations redessinées. Les matchs
 > restent en 2D. Voir `docs/BILAN-V1.2.1.md`. La V1.2 est archivée sous `foot/v12/`.
 >
+> **Application iOS** (même code, sans nouvelle mécanique) : projet Capacitor dans
+> `foot/app-ios/` — installation sur iPhone, TestFlight, prérequis et limites dans
+> `foot/app-ios/README.md`. Accueil › **Sauvegardes** : exporter / importer ses
+> carrières (fichier JSON) pour passer du navigateur à l'application et inversement.
+>
 > V1.2 : refonte graphique (paysage d’abord, grandes tuiles, menu de carrière
 > en cinq rubriques), **habilités** détaillées et **jauges d’expérience**,
 > entraînement au choix (coach, personnalisé, express), ateliers variés et
