@@ -1,0 +1,90 @@
+/* Couloir gauche — V1.3 : saisons complètes, parcours, historique.
+   Même identité graphique que la V1.2 ; ajouts seulement. */
+
+/* ---------------------------------------------------- onglets secondaires */
+.sub13 { display: flex; gap: 4px; padding: 3px; margin-bottom: 10px; overflow-x: auto; scrollbar-width: none;
+  background: rgba(255, 255, 255, 0.05); border: 1px solid var(--g-line); border-radius: 10px; }
+.sub13::-webkit-scrollbar { display: none; }
+.sub13 button { flex: 1 0 auto; min-height: 40px; padding: 6px 12px; border: 0; border-radius: 8px; background: transparent;
+  color: var(--g-muted); font-weight: 700; font-size: 13px; white-space: nowrap; }
+.sub13 button.on { background: var(--g-lime); color: var(--g-ink); }
+
+/* ---------------------------------------------------- accueil : avancer, objectifs */
+.adv-tile .adv-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: auto; }
+.adv-tile .adv-btns .g-btn { min-height: 40px; padding: 6px 8px; font-size: 12.5px; white-space: normal; line-height: 1.15; }
+.adv-tile .adv-btns .g-btn.go { grid-column: 1 / -1; }
+.adv-tile .t-s { font-size: 12px; }
+.adv-card { gap: 6px; }
+.adv-card .g-btn { align-self: flex-start; min-height: 40px; margin-top: auto; }
+.obj-tile { gap: 4px; }
+.obj-tile .obj { display: grid; grid-template-columns: 16px 1fr auto; gap: 6px; align-items: baseline; font-size: 12.5px; line-height: 1.25; }
+.obj-tile .obj i { font-style: normal; color: var(--g-muted); }
+.obj-tile .obj b { font-variant-numeric: tabular-nums; color: var(--g-muted); font-weight: 700; }
+.obj-tile .obj.ok i, .obj-tile .obj.ok b { color: var(--g-green); }
+
+/* bande calendrier : 12 semaines, couleur selon le type */
+.week-strip.w12 { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+.week-strip .k-break, .week-strip .k-recovery { opacity: 0.55; }
+.week-strip .k-cup { box-shadow: inset 0 -3px 0 var(--g-gold); }
+.week-strip .k-friendly, .week-strip .k-prep, .week-strip .k-reprise { box-shadow: inset 0 -3px 0 var(--g-cyan); }
+.week-strip .k-mid, .week-strip .k-end { box-shadow: inset 0 -3px 0 var(--g-violet); }
+.tile.span2-l { grid-row: span 1; }
+
+/* ---------------------------------------------------- compétitions */
+.season12 .res-row.cal { grid-template-columns: 34px 92px minmax(0, 1fr) 48px 40px; gap: 6px; font-size: 13px; }
+.season12 .res-row.cal > span { text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.season12 .res-row.cal small { width: auto; white-space: nowrap; }
+.season12 .res-row.cal em { font-style: normal; text-align: right; color: var(--g-lime); font-weight: 700; font-size: 12px; }
+.season12 .res-row.cal.k-break, .season12 .res-row.cal.k-recovery, .season12 .res-row.cal.k-prep, .season12 .res-row.cal.k-reprise { color: var(--g-muted); }
+.season12 .res-row.cal.k-cup span { color: var(--g-gold); }
+.season12 .res-row.cal.k-mid span, .season12 .res-row.cal.k-end span { color: var(--g-violet); }
+
+/* ---------------------------------------------------- club : effectif avec âge */
+.season12 .sq .ag { color: var(--g-muted); font-size: 12px; white-space: nowrap; }
+
+/* ---------------------------------------------------- joueur : stats par compétition, historique */
+.mini-tab { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.mini-tab th { text-align: left; color: var(--g-muted); font-weight: 700; font-size: 11px; padding: 4px 4px; border-bottom: 1px solid var(--g-line); }
+.mini-tab td { padding: 6px 4px; border-bottom: 1px solid var(--g-line); white-space: nowrap; }
+.mini-tab.hist tr[data-hs] { cursor: pointer; }
+.mini-tab.hist tr[data-hs]:hover td { background: rgba(255, 255, 255, 0.05); }
+.g-card .mini-tab { display: block; overflow-x: auto; }
+
+.evo { display: flex; align-items: flex-end; gap: 6px; height: 110px; padding-top: 6px; overflow-x: auto; }
+.evo .ev { flex: 0 0 40px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 2px; }
+.evo .ev i { width: 22px; border-radius: 5px 5px 2px 2px; background: linear-gradient(180deg, var(--g-violet), rgba(180, 140, 255, 0.35)); }
+.evo .ev.cur i { background: linear-gradient(180deg, var(--g-lime), rgba(198, 255, 61, 0.35)); }
+.evo .ev b { font-size: 12px; } .evo .ev small { font-size: 10.5px; color: var(--g-muted); }
+
+.season-card .mini-stats { margin: 6px 0; }
+.mid-card { border-color: rgba(180, 140, 255, 0.4); }
+.tile.guest { --t1: #5b3fd1; }
+
+/* ---------------------------------------------------- fin de saison / intersaison */
+.over-head p { font-size: 15px; line-height: 1.4; margin: 6px 0 0; }
+.decision-card { border-color: rgba(198, 255, 61, 0.45); }
+.decision-card > p b { font-size: 16px; }
+.decision-card .choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; margin-top: 10px; }
+.decision-card .choice12 { min-height: 64px; }
+.decision-card .choice12.offer .t-h { font-size: 16px; }
+.decision-card .choice12 .t-s { font-size: 12px; }
+.done-board { margin: 8px 0; }
+
+@media (max-height: 440px) {
+  .sub13 button { min-height: 36px; font-size: 12.5px; padding: 5px 10px; }
+  .season12 .res-row.cal { grid-template-columns: 30px 84px minmax(0, 1fr) 44px 36px; font-size: 12.5px; }
+}
+
+/* effectif : colonne âge ; joueurs suivis dans les autres clubs */
+.season12 .sq.a13 { grid-template-columns: 24px 38px minmax(0, 1fr) 34px 28px 16px 64px; }
+.season12 .sq.w13 { grid-template-columns: 38px minmax(0, 1fr) 34px 48px 28px; }
+.season12 .sq .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adv-tile .adv-btns .g-btn { background: rgba(5, 9, 18, 0.18); color: var(--g-ink); border-color: rgba(5, 9, 18, 0.25); }
+.adv-tile .adv-btns .g-btn.go { background: var(--g-ink); color: var(--g-lime); }
+.adv-card .t-h { font-size: 18px !important; }
+.decision-card, .season-card, .over-head, .season12 .g-card:has(> .res-row.cal) { text-align: left; }
+.decision-card .fine, .season-card .fine { text-align: left; margin: 3px 0; }
+.decision-card .choice12 { min-height: 56px; padding: 10px 12px; justify-content: flex-end; }
+.decision-card .choice12 .t-h { font-size: 15px !important; line-height: 1.15; }
+.decision-card .choice12.offer .t-h { font-size: 16px !important; }
+.season12 .g-card:has(.mini-tab.hist) ~ .g-card .fine, .season12 #hsDetail + .g-card .fine { text-align: left; }

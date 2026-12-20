@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { createRng } from '../src/core/rng.js';
+import { ensureSeason } from '../src/career/journey.js';
 import { createSession, enterAtHalftime, applyCoachMentality } from '../src/game/session.js';
 import { finalizeProfile, randomProfile } from '../src/career/player.js';
 import { newCareer, confirmProfile } from '../src/career/career.js';
@@ -12,7 +13,7 @@ import { ACADEMIES } from '../src/career/academies.js';
 import { skillsFor } from '../src/career/skills.js';
 import {
   ALTERNATIVES, EVENTS, SEASON_WEEKS, chooseAlternative, closeWeek, completeSession, computeSelection, confirmPlan, createSeason,
-  ensureSeason, memberAttrs, recordWeekMatch, resolveEvent, seasonReview, setFocus, simulateTraining, simulateWeek, standings,
+  memberAttrs, recordWeekMatch, resolveEvent, seasonReview, setFocus, simulateTraining, simulateWeek, standings,
   summarizeLeagueMatch, weekMatchConfig, setProgram,
 } from '../src/career/season.js';
 import {
@@ -43,7 +44,7 @@ for (const [pos, ac] of FAMILIES) {
     const season = createSeason(c);
     assert.equal(season.squad.filter((m) => m.pos === pos).length >= 2, true, 'concurrence réelle au poste');
     const statuses = [];
-    while (season.phase !== 'done') {
+    while (season.history.length < SEASON_WEEKS) {
       simulateWeek(season, c.profile, { simulateMatch: (s, p) => engineMatch(s, p) });
       statuses.push(season.history.at(-1).selection.status);
     }
@@ -120,7 +121,7 @@ test('Un remplaçant entre à la mi-temps : ses minutes et ses statistiques sont
 test('Semaines sans jouer : alternatives utiles, progression possible, jamais garantie', () => {
   const c = careerFor('ST', 'corvelune', 4);
   const gains = [];
-  for (const alt of ALTERNATIVES) {
+  for (const alt of ALTERNATIVES.filter((a) => a.id !== 'rest')) {
     const s = createSeason(clone(c));
     confirmPlan(s); simulateTraining(s);
     if (s.cur.step === 'event') resolveEvent(s, c.profile, s.cur.event.choices[0].id);
@@ -185,12 +186,15 @@ test('Classement : intégrité des résultats et du calendrier', () => {
   const s = createSeason(c);
   // Chaque équipe joue une fois par journée, jamais contre elle-même ; pas de doublon de rencontre.
   const pairs = new Set();
+  // V1.3 : championnat aller-retour (18 journées), chaque rencontre une fois à domicile, une fois à l'extérieur.
+  assert.equal(s.league.fixtures.length, 18);
   for (const day of s.league.fixtures) {
     const ids = day.flatMap((f) => [f.h, f.a]);
     assert.equal(new Set(ids).size, 10);
-    for (const f of day) { const k = [f.h, f.a].sort().join('-'); assert.ok(!pairs.has(k)); pairs.add(k); }
+    for (const f of day) { const k = `${f.h}>${f.a}`; assert.ok(!pairs.has(k)); pairs.add(k); }
   }
-  while (s.phase !== 'done') simulateWeek(s, c.profile);
+  assert.equal(pairs.size, 90);
+  while (s.history.length < SEASON_WEEKS) simulateWeek(s, c.profile);
   const t = standings(s);
   assert.equal(t.length, 10);
   for (const r of t) { assert.equal(r.p, SEASON_WEEKS); assert.equal(r.w + r.d + r.l, r.p); assert.equal(r.pts, r.w * 3 + r.d); }
@@ -205,7 +209,7 @@ test('Événements sportifs : conditions, choix et conséquences', () => {
   for (const seed of [1, 2, 3, 4, 5, 6]) {
     const c = careerFor(seed % 2 ? 'GK' : 'ST', 'mirevent', seed);
     const s = createSeason(c);
-    while (s.phase !== 'done') {
+    while (s.history.length < SEASON_WEEKS) {
       if (s.cur.event) ids.add(s.cur.event.id);
       simulateWeek(s, c.profile);
     }
@@ -259,7 +263,7 @@ test('Sauvegardes : plusieurs carrières indépendantes, reprise en cours de sem
   assert.equal(listCareers(st).length, 1);
   assert.ok(loadCareer('b', st));
   // Données corrompues ignorées.
-  st.setItem('couloir-gauche.v12.career.b', '{oups');
+  st.setItem('couloir-gauche.v13.career.b', '{oups');
   assert.equal(loadCareer('b', st), null);
 });
 

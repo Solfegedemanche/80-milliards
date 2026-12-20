@@ -1,6 +1,6 @@
 {
   "name": "foot-engine-v0",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "private": true,
   "description": "RPG de carrière footballistique original : création du joueur, détection, centres de formation, moteur de match pour tous les postes.",
   "type": "module",
