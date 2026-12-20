@@ -121,7 +121,7 @@ d’intégration, et 15 tests V1.3.
 | Performance (Node, conteneur) | 20 à 35 ms par saison simulée en avance rapide |
 | Taille de sauvegarde | 127–165 Ko après 4 saisons ; 131–182 Ko après 8 saisons (stable : seules les fiches de saison s’accumulent) |
 | Navigateur (Chromium, paysage iPhone et ordinateur) | 3 carrières injectées : début, saison 2, intersaison. Toutes les rubriques, l’avance rapide et le passage à la saison suivante fonctionnent sans erreur |
-| Compilation iOS (GitHub Actions, mode « verification ») | voir section 5 |
+| Compilation iOS (GitHub Actions, mode « verification », run 50655983161) | réussie : tests du jeu ✓, compilation Xcode non signée et simulateur ✓ |
 
 Outils :
 
@@ -145,8 +145,7 @@ Outils :
   connexion : aucune ressource réseau n’a été ajoutée.
 - `ui13.css` est inclus dans la compilation web de l’application, et l’application
   passe en version 1.3.0.
-- La compilation iOS en mode « verification » a été relancée par la publication
-  de la branche.
+- La compilation iOS en mode « verification » a réussi (GitHub Actions, run 50655983161).
 - **Aucun essai sur un véritable iPhone** : seuls des tests navigateur (Chromium
   en émulation paysage iPhone) et les tests de la CI ont été faits.
 - TestFlight n’a pas été lancé, comme demandé, en attendant l’activation et la
