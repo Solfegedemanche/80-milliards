@@ -99,6 +99,16 @@ test('application : chaque sauvegarde est recopiée dans les préférences nativ
     assert.ok(loadCareer('cX', st));
     await P.flushStorage();
     assert.deepEqual(keysOf(ls).sort(), [...prefs.keys()].sort());
+    // Repère technique de démarrage (lu par la compilation automatique) : compte les lancements,
+    // passe par la copie native, ne touche pas aux carrières.
+    assert.equal(P.recordBoot(st, { tiles: 9 }).launches, 1);
+    await P.flushStorage();
+    backing.clear();
+    await P.restoreStorage(ls);
+    assert.equal(P.recordBoot(st).launches, 2);
+    await P.flushStorage();
+    assert.ok(prefs.get('couloir-gauche.app.boot').includes('"launches":2'));
+    assert.deepEqual(listCareers(st).map((e) => e.id), ['cX']);
   } finally { delete globalThis.Capacitor; delete globalThis.localStorage; }
 });
 

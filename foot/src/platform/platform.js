@@ -160,3 +160,22 @@ export async function bootPlatform() {
     await restoreStorage();
   } else root.classList.add('app-web');
 }
+
+/**
+ * Application iOS : repère technique de démarrage (aucun effet sur le jeu ni sur les carrières).
+ * Clé « couloir-gauche.app.boot » : nombre de lancements, version, dernière erreur JavaScript.
+ * Elle passe par le stockage natif (Preferences) : la compilation automatique la relit dans le
+ * simulateur iOS pour vérifier que le jeu a démarré et que la sauvegarde native fonctionne.
+ */
+export function recordBoot(store, info = {}) {
+  if (!isNative() || !store) return null;
+  const KEY = `${SAVE_PREFIX}app.boot`;
+  let prev = {};
+  try { prev = JSON.parse(store.getItem(KEY) || '{}') || {}; } catch { prev = {}; }
+  const rec = { launches: (prev.launches || 0) + 1, at: new Date().toISOString(), lastError: null, ...info };
+  const save = () => { try { store.setItem(KEY, JSON.stringify(rec)); } catch { /* rien */ } };
+  save();
+  globalThis.addEventListener?.('error', (e) => { rec.lastError = String(e.message || e.error || 'erreur').slice(0, 300); save(); });
+  globalThis.addEventListener?.('unhandledrejection', (e) => { rec.lastError = String(e.reason?.message || e.reason || 'promesse rejetée').slice(0, 300); save(); });
+  return rec;
+}
