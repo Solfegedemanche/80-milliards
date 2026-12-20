@@ -179,7 +179,7 @@ body:not([data-screen="home"]) .install-hint { display: none; }
 /* Tuile Sauvegardes : boutons dans la tuile, texte qui passe à la ligne. */
 .save-tile { display: flex; flex-direction: column; gap: 6px; }
 .save-tile .save-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
-.save-tile .save-actions .g-btn { flex: 1 1 0; min-width: 0; padding: 8px 10px; font-size: 13px; }
+.save-tile .save-actions .g-btn { flex: 1 1 auto; min-width: max-content; padding: 8px 10px; font-size: 12.5px; }
 .career-tile .ct-open { margin-right: 44px; padding-right: 4px; }
 .home-del .t-k, .home-del .t-s { padding-right: 36px; }
 
