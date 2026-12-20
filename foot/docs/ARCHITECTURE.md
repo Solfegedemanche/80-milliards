@@ -664,3 +664,14 @@ les place dans le projet Xcode (`app-ios/ios/App`). Aucune modification du moteu
 - Tests : `tests/app-ios.test.js` (aller-retour web ↔ app, non-écrasement, fichiers invalides,
   stockage natif simulé). Audit : `app-ios/scripts/audit-iphone.mjs` (6 tailles d'iPhone, zones sûres
   émulées par le protocole DevTools, pont Capacitor simulé).
+
+## 16. Compilation iOS automatique (GitHub Actions)
+
+`.github/workflows/ios.yml` (seul fichier hors de `foot/`) : job `tests` (Ubuntu, `node --test`) et job
+`ios` (macOS 26, Xcode 26). Modes : `verification` (non signé + simulateur, sans secret), `compte`
+(clé API App Store Connect, enregistrement de l'identifiant), `testflight` (signature dans le nuage,
+envoi TestFlight « test interne uniquement »). Les secrets Apple sont dans l'environnement GitHub
+`apple`, invisible du mode `verification`. Scripts : `app-ios/scripts/ci/`. Repère technique
+`couloir-gauche.app.boot` (iOS seulement, `recordBoot()` de `platform.js`) : nombre de lancements et
+dernière erreur JS, relu par le simulateur pour vérifier démarrage, plugin Preferences réel et
+restauration après effacement de WebKit. Guide utilisateur : `app-ios/GUIDE-IPHONE.md`.

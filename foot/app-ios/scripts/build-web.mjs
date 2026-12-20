@@ -42,7 +42,8 @@ const walk = (d) => {
   }
 };
 walk(out);
-const info = { builtAt: new Date().toISOString(), files, bytes };
+const gamePkg = JSON.parse(readFileSync(join(game, 'package.json'), 'utf8'));
+const info = { version: gamePkg.version, build: process.env.BUILD_NUMBER || null, commit: process.env.GITHUB_SHA || null, builtAt: new Date().toISOString(), files, bytes };
 writeFileSync(join(out, 'build-info.json'), JSON.stringify(info, null, 1));
 console.log(`www/ : ${files} fichiers, ${(bytes / 1024).toFixed(0)} Ko`);
 if (remote.length) { console.error('Ressources distantes (interdites hors connexion) :\n  ' + remote.join('\n  ')); process.exit(1); }

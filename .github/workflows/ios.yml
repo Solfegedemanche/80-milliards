@@ -1,0 +1,166 @@
+# Couloir Gauche — compilation de l'application iOS sur un Mac distant (GitHub Actions).
+# Concerne uniquement foot/ ; le site 80milliards.com n'est ni construit ni publié ici.
+#
+# Lancer à la main : onglet Actions › « iOS – Couloir Gauche » › Run workflow, puis choisir :
+#   verification : compilation SANS signature + lancement dans le simulateur iOS (gratuit, sans compte Apple)
+#   compte       : vérifie les secrets Apple et prépare l'identifiant de l'app (aucune compilation)
+#   testflight   : compilation signée + envoi vers TestFlight (bêta privée, testeurs internes uniquement)
+# Les branches de travail claude/** lancent automatiquement le mode verification.
+# Guide : foot/app-ios/GUIDE-IPHONE.md
+
+name: iOS – Couloir Gauche
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Type de compilation"
+        type: choice
+        options: [verification, compte, testflight]
+        default: verification
+      build:
+        description: "Numéro de build imposé (laisser vide : automatique)"
+        type: string
+        required: false
+  push:
+    branches: ["claude/**"]
+    paths: ["foot/**", ".github/workflows/ios.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}-${{ inputs.mode || 'verification' }}
+  cancel-in-progress: true
+
+env:
+  IOS_BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID || 'fr.couloirgauche.jeu' }}
+  BUILD_OVERRIDE: ${{ inputs.build }}
+
+jobs:
+  tests:
+    name: Tests du jeu (code commun web / iOS)
+    if: ${{ (inputs.mode || 'verification') != 'compte' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Tests automatiques
+        working-directory: foot
+        run: node --test tests/*.test.js
+
+  ios:
+    name: iOS (${{ inputs.mode || 'verification' }})
+    runs-on: ${{ vars.IOS_RUNNER || 'macos-26' }}
+    timeout-minutes: 60
+    # Les secrets Apple ne sont visibles que dans l'environnement « apple »
+    # (modes compte et testflight) ; la vérification n'y a pas accès.
+    environment: ${{ (inputs.mode == 'testflight' || inputs.mode == 'compte') && 'apple' || null }}
+    env:
+      MODE: ${{ inputs.mode || 'verification' }}
+      OUT: ${{ github.workspace }}/foot/app-ios/build-ci
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Choix d'Xcode
+        run: |
+          if [ -n "${{ vars.XCODE_VERSION }}" ]; then sudo xcode-select -s "/Applications/Xcode_${{ vars.XCODE_VERSION }}.app"; fi
+          echo "Xcode installés :"; ls -d /Applications/Xcode*.app
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          sw_vers
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: foot/app-ios/package-lock.json
+
+      - name: Clé API App Store Connect (secret)
+        if: env.MODE != 'verification'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          missing=""
+          for v in ASC_KEY_ID ASC_ISSUER_ID ASC_PRIVATE_KEY APPLE_TEAM_ID; do [ -n "${!v}" ] || missing="$missing $v"; done
+          if [ -n "$missing" ]; then echo "::error::Secrets manquants dans l'environnement « apple » :$missing (voir le guide, étape 3)"; exit 1; fi
+          key="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          if printf '%s' "$ASC_PRIVATE_KEY" | grep -q "BEGIN PRIVATE KEY"; then printf '%s\n' "$ASC_PRIVATE_KEY" > "$key"
+          else printf '%s' "$ASC_PRIVATE_KEY" | base64 --decode > "$key"; fi
+          chmod 600 "$key"
+          echo "ASC_KEY_PATH=$key" >> "$GITHUB_ENV"
+
+      - name: Vérification du compte Apple
+        id: asc
+        if: env.MODE != 'verification'
+        working-directory: foot/app-ios
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          BUNDLE_ID: ${{ env.IOS_BUNDLE_ID }}
+          REGISTER_BUNDLE: ${{ env.MODE == 'compte' && '1' || '0' }}
+        run: node scripts/ci/asc-check.mjs
+
+      - name: Numéro de version et de build
+        working-directory: foot/app-ios
+        env:
+          MIN_BUILD: ${{ steps.asc.outputs.min_build }}
+        run: bash scripts/ci/versions.sh
+
+      - name: Dépendances et copie du jeu dans le projet iOS
+        if: env.MODE != 'compte'
+        working-directory: foot/app-ios
+        run: |
+          npm ci --no-audit --no-fund
+          npx cap --version
+          npm run sync
+
+      - name: Compilation sans signature (simulateur + iPhone)
+        if: env.MODE != 'compte'
+        working-directory: foot/app-ios
+        run: bash scripts/ci/build-unsigned.sh
+
+      - name: Lancement dans le simulateur iOS
+        if: env.MODE != 'compte'
+        working-directory: foot/app-ios
+        env:
+          BUNDLE_ID: ${{ env.BUNDLE_ID }}
+        run: bash scripts/ci/simulator-smoke.sh
+
+      - name: Signature et envoi vers TestFlight
+        if: env.MODE == 'testflight'
+        working-directory: foot/app-ios
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: bash scripts/ci/testflight.sh
+
+      - name: Résumé
+        if: always()
+        run: |
+          {
+            echo "### Couloir Gauche iOS — mode ${MODE}"
+            echo "- Version : ${MARKETING_VERSION:-?} — build ${BUILD_NUMBER:-?} — identifiant ${BUNDLE_ID:-?}"
+            echo "- $(xcodebuild -version | tr '\n' ' ')"
+            echo "- Simulateur : ${SIM_NAME:-non lancé}"
+            echo "- Résultat : ${{ job.status }}"
+          } >> "$GITHUB_STEP_SUMMARY"
+          rm -f "$RUNNER_TEMP"/AuthKey_*.p8
+
+      - name: Rapport (captures, journaux)
+        if: always() && env.MODE != 'compte'
+        uses: actions/upload-artifact@v4
+        with:
+          name: rapport-ios-${{ env.MODE }}-${{ github.run_number }}
+          retention-days: 14
+          if-no-files-found: ignore
+          path: |
+            foot/app-ios/build-ci/*.png
+            foot/app-ios/build-ci/*.txt
+            foot/app-ios/build-ci/*.log

@@ -8,3 +8,4 @@ ios/App/build/
 xcuserdata/
 *.xcuserstate
 ios/App/CapApp-SPM/symlinks/
+build-ci/
