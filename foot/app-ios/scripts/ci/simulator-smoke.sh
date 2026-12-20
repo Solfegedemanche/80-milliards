@@ -28,7 +28,25 @@ xcrun simctl bootstatus "$udid" -b
 xcrun simctl install "$udid" "$app"
 
 shoot() { xcrun simctl io "$udid" screenshot --type=png "$OUT/$1.png" >/dev/null 2>&1 || true; }
-boot_rec() { xcrun simctl spawn "$udid" defaults read "$BUNDLE_ID" "CapacitorStorage.couloir-gauche.app.boot" 2>/dev/null || true; }
+# Préférences natives de l'application (plugin Preferences = UserDefaults, dans le conteneur de l'app).
+boot_rec() {
+  local d; d="$(xcrun simctl get_app_container "$udid" "$BUNDLE_ID" data 2>/dev/null)" || return 0
+  python3 - "$d/Library/Preferences/$BUNDLE_ID.plist" <<'PY' 2>/dev/null || true
+import plistlib, sys
+try:
+    with open(sys.argv[1], "rb") as f: p = plistlib.load(f)
+except Exception: sys.exit(0)
+print(p.get("CapacitorStorage.couloir-gauche.app.boot", ""))
+PY
+}
+prefs_keys() {
+  local d; d="$(xcrun simctl get_app_container "$udid" "$BUNDLE_ID" data 2>/dev/null)" || return 0
+  ls -la "$d/Library/Preferences" 2>/dev/null || echo "(pas de dossier Preferences)"
+  python3 -c 'import plistlib,sys
+try: print(sorted(plistlib.load(open(sys.argv[1],"rb")).keys()))
+except Exception as e: print("plist illisible:", e)' "$d/Library/Preferences/$BUNDLE_ID.plist"
+  ls "$d/Library/WebKit/WebsiteData" 2>/dev/null | head || true
+}
 field() { python3 -c 'import json,sys
 try: print(json.loads(sys.stdin.read() or "{}").get(sys.argv[1]))
 except Exception: print("")' "$1"; }
@@ -39,6 +57,7 @@ run() { # $1 = nom de l'étape, $2 = nombre de lancements attendu
   sleep 3; shoot "$1"
   printf '%s' "$(boot_rec)" > "$OUT/$1-repere.txt"
   echo "$1 : $(cat "$OUT/$1-repere.txt")"
+  echo "::group::Stockage de l'application ($1)"; prefs_keys; echo "::endgroup::"
 }
 
 ok=1
